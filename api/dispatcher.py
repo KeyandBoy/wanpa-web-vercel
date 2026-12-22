@@ -17,6 +17,7 @@ sys.path.insert(0, _API)
 ROUTES = {
     "search": "search",
     "image-rank": "image-rank",
+    "image-filter": "image-filter",
     "page-images": "page_images",
     "proxy": "proxy",
     "blob-upload": "blob_upload",
