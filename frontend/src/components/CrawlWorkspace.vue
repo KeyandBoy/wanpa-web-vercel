@@ -17,17 +17,29 @@ import {
   formatDur,
   formatReport,
   nowTime,
-  passLayers,
   runCrawl,
   sanitizeName
 } from '../crawl'
+import { filterAndRank } from '../layerFilter'
 import MultiLayerFilter from './MultiLayerFilter.vue'
+import FilterStats from './FilterStats.vue'
 import { api } from '../api'
 import { license } from '../license'
 
 const props = defineProps({ mode: { type: String, default: 'image' } })
 
 const isPlus = computed(() => license.version === 'plus')
+
+// 基础模式也启用规范化、否定识别、扩展字段、同义词（可选）和文字相关度排序；
+// 优先/降低/权重属于 Plus 高级模式，非 Plus 即使残留高级配置也不执行。
+function effectiveFilterOptions(options) {
+  if (isPlus.value && options?.advanced) return options
+  return {
+    advanced: false,
+    enhanced: true,
+    synonyms: Boolean(options?.synonyms)
+  }
+}
 
 const form = reactive({
   keyword: '',
@@ -42,7 +54,8 @@ const form = reactive({
   allowRandom: false,
   aiFilter: false,
   aiStrictness: 'standard',
-  layers: []
+  layers: [],
+  filterOptions: { advanced: false, synonyms: false }
 })
 
 const mode = computed(() => props.mode)
@@ -69,9 +82,11 @@ const cform = reactive({
   sources: ['wnacg'],
   count: 20,
   preview: 60,
-  layers: []
+  layers: [],
+  filterOptions: { advanced: false, synonyms: false }
 })
 const cResults = ref([])
+const cFilterStats = ref(null)
 const cSearching = ref(false)
 const cPreview = ref(null)
 const cPreviewLoading = ref(false)
@@ -82,9 +97,11 @@ const nform = reactive({
   keyword: '',
   sources: ['biquga'],
   count: 20,
-  layers: []
+  layers: [],
+  filterOptions: { advanced: false, synonyms: false }
 })
 const nResults = ref([])
+const nFilterStats = ref(null)
 const nSearching = ref(false)
 const nReading = ref(null)
 const nContent = ref('')
@@ -116,10 +133,12 @@ const vform = reactive({
   sources: ['bing'],
   count: 10,
   duration: 'any',
-  layers: []
+  layers: [],
+  filterOptions: { advanced: false, synonyms: false }
 })
 const vTab = ref('search')
 const vResults = ref([])
+const vFilterStats = ref(null)
 const vSearching = ref(false)
 const vFilteredOut = ref(0)
 const videoLogs = ref([])
@@ -257,6 +276,7 @@ function onAudioError() {
 const running = ref(false)
 const done = ref(false)
 const stats = reactive({ downloaded: 0, dup: 0, failed: 0, total: 0 })
+const imageFilterStats = ref(null)
 const images = ref([])
 const logs = ref([])
 const zipPercent = ref(0)
@@ -314,6 +334,7 @@ async function cSearch() {
   }
   cSearching.value = true
   cResults.value = []
+  cFilterStats.value = null
   cPreview.value = null
   cPreviewImages.value = []
   try {
@@ -330,16 +351,25 @@ async function cSearch() {
         }
       })
     )
+    const raw = results.flat()
     const seen = new Set()
-    cResults.value = results.flat().filter((it) => {
+    const deduped = raw.filter((it) => {
       if (seen.has(it.url)) return false
       seen.add(it.url)
       return true
     })
-    if (cform.layers.length && cResults.value.length) {
-      const before = cResults.value.length
-      cResults.value = cResults.value.filter((it) => passLayers(it, cform.layers))
-      pushComicLog(`多层筛选: ${before} → ${cResults.value.length} 本`)
+    const filtered = filterAndRank(deduped, cform.layers, {
+      ...effectiveFilterOptions(cform.filterOptions),
+      resourceType: 'comic'
+    })
+    cResults.value = filtered.items
+    cFilterStats.value = {
+      searchReturned: raw.length,
+      deduped: deduped.length,
+      ...filtered.stats
+    }
+    if (cform.layers.length) {
+      pushComicLog(`多层筛选: ${deduped.length} → ${cResults.value.length} 本`)
     }
     pushComicLog(`漫画搜索: 共 ${cResults.value.length} 部`)
     if (!cResults.value.length) ElMessage.warning('没有搜索到漫画')
@@ -352,6 +382,7 @@ async function cSearch() {
 
 function cClearResults() {
   cResults.value = []
+  cFilterStats.value = null
   cPreview.value = null
   cPreviewImages.value = []
 }
@@ -450,6 +481,7 @@ function resetState() {
   zipReady.value = false
   stats.downloaded = stats.dup = stats.failed = 0
   stats.total = form.count * form.sites.length
+  imageFilterStats.value = null
   images.value = []
   imageLogs.value = []
   zipPercent.value = 0
@@ -502,7 +534,7 @@ async function start() {
   sink.value = s
 
   try {
-    await runCrawl({
+    const crawlResult = await runCrawl({
       keyword: form.keyword.trim(),
       sources: form.sites,
       count: form.count,
@@ -516,6 +548,7 @@ async function start() {
       workers: form.workers,
       customUrls: form.customUrls,
       layers: form.layers,
+      filterOptions: effectiveFilterOptions(form.filterOptions),
       sink: s,
       signal: controller.value.signal,
       onProgress: (p) => {
@@ -524,11 +557,12 @@ async function start() {
         stats.failed = p.failed
         stats.total = p.total
         if (p.type === 'image' && p.previewUrl) {
-          images.value.push({ url: p.previewUrl, path: p.path })
+          images.value.push({ url: p.previewUrl, path: p.path, reason: p.filterReason || '' })
         }
       },
       onLog: pushImageLog
     })
+    imageFilterStats.value = crawlResult?.filterStats || null
     done.value = true
     zipReady.value = sinkType.value !== 'folder'
     pushImageLog(
@@ -756,6 +790,7 @@ async function vSearch() {
   }
   vSearching.value = true
   vResults.value = []
+  vFilterStats.value = null
   vFilteredOut.value = 0
   try {
     const kw = vform.keyword.trim()
@@ -770,20 +805,30 @@ async function vSearch() {
         }
       })
     )
+    const raw = results.flat()
     const seen = new Set()
-    const all = results.flat().filter((i) => {
+    const all = raw.filter((i) => {
       if (seen.has(i.url)) return false
       seen.add(i.url)
       return true
     })
-    let passed = all.filter((i) => durationPass(i.duration, vform.duration))
-    vFilteredOut.value = all.length - passed.length
-    if (vform.layers.length && passed.length) {
-      const before = passed.length
-      passed = passed.filter((it) => passLayers(it, vform.layers))
-      pushVideoLog(`多层筛选: ${before} → ${passed.length} 条`)
-    }
+    const durationKept = all.filter((i) => durationPass(i.duration, vform.duration))
+    vFilteredOut.value = all.length - durationKept.length
+    const filtered = filterAndRank(durationKept, vform.layers, {
+      ...effectiveFilterOptions(vform.filterOptions),
+      resourceType: 'video'
+    })
+    const passed = filtered.items
     vResults.value = passed
+    vFilterStats.value = {
+      searchReturned: raw.length,
+      deduped: all.length,
+      durationFiltered: vFilteredOut.value,
+      ...filtered.stats
+    }
+    if (vform.layers.length) {
+      pushVideoLog(`多层筛选: ${durationKept.length} → ${passed.length} 条`)
+    }
     if (!passed.length) {
       pushVideoLog('筛选后无匹配结果')
       ElMessage.warning('没有符合筛选条件的视频，试试调整数据源或筛选规则')
@@ -799,6 +844,11 @@ async function vSearch() {
   } finally {
     vSearching.value = false
   }
+}
+
+function vClearResults() {
+  vResults.value = []
+  vFilterStats.value = null
 }
 
 function vRowClick(item) {
@@ -1068,6 +1118,7 @@ async function nSearch() {
   }
   nSearching.value = true
   nResults.value = []
+  nFilterStats.value = null
   nReading.value = null
   nContent.value = ''
   try {
@@ -1084,16 +1135,25 @@ async function nSearch() {
         }
       })
     )
+    const raw = results.flat()
     const seen = new Set()
-    nResults.value = results.flat().filter((it) => {
+    const deduped = raw.filter((it) => {
       if (seen.has(it.url)) return false
       seen.add(it.url)
       return true
     })
-    if (nform.layers.length && nResults.value.length) {
-      const before = nResults.value.length
-      nResults.value = nResults.value.filter((it) => passLayers(it, nform.layers))
-      pushNovelLog(`多层筛选: ${before} → ${nResults.value.length} 篇`)
+    const filtered = filterAndRank(deduped, nform.layers, {
+      ...effectiveFilterOptions(nform.filterOptions),
+      resourceType: 'novel'
+    })
+    nResults.value = filtered.items
+    nFilterStats.value = {
+      searchReturned: raw.length,
+      deduped: deduped.length,
+      ...filtered.stats
+    }
+    if (nform.layers.length) {
+      pushNovelLog(`多层筛选: ${deduped.length} → ${nResults.value.length} 篇`)
     }
     pushNovelLog(`小说搜索: 共 ${nResults.value.length} 篇`)
     if (!nResults.value.length) ElMessage.warning('没有搜索到小说')
@@ -1106,6 +1166,7 @@ async function nSearch() {
 
 function nClearResults() {
   nResults.value = []
+  nFilterStats.value = null
   nReading.value = null
   nContent.value = ''
   nChapters.value = []
@@ -1527,7 +1588,13 @@ onBeforeUnmount(() => {
             <el-input v-model="form.keyword" clearable />
           </el-form-item>
           <el-form-item label="多层筛选">
-            <MultiLayerFilter v-model="form.layers" />
+            <MultiLayerFilter
+              v-model="form.layers"
+              v-model:advanced="form.filterOptions.advanced"
+              v-model:synonyms="form.filterOptions.synonyms"
+              resource-type="image"
+              :plus="isPlus"
+            />
           </el-form-item>
           <el-form-item label="数据源">
             <div v-if="viewMode === 'simple'" class="simple-groups">
@@ -1649,7 +1716,13 @@ onBeforeUnmount(() => {
             </div>
           </el-form-item>
           <el-form-item label="多层筛选">
-            <MultiLayerFilter v-model="nform.layers" />
+            <MultiLayerFilter
+              v-model="nform.layers"
+              v-model:advanced="nform.filterOptions.advanced"
+              v-model:synonyms="nform.filterOptions.synonyms"
+              resource-type="novel"
+              :plus="isPlus"
+            />
           </el-form-item>
           <el-form-item label="数据源">
             <div class="source-groups">
@@ -1702,6 +1775,7 @@ onBeforeUnmount(() => {
               开始爬取
             </el-button>
           </div>
+          <FilterStats :stats="nFilterStats" />
           <div v-if="nResults.length" class="novel-res">
             <div class="novel-res-head">
               <span>候选 {{ nResults.length }} 篇</span>
@@ -1717,6 +1791,9 @@ onBeforeUnmount(() => {
               >
                 <span class="novel-res-title" :title="it.title">{{ it.title }}</span>
                 <el-tag size="small" type="info" effect="plain">{{ it.source }}</el-tag>
+                <el-tooltip v-if="it._filterReasonText" :content="it._filterReasonText" placement="top">
+                  <el-tag size="small" type="success" effect="plain">依据</el-tag>
+                </el-tooltip>
                 <el-button
                   v-if="nIsBiquga(it)"
                   size="small"
@@ -1737,7 +1814,13 @@ onBeforeUnmount(() => {
             <el-input v-model="cform.keyword" clearable />
           </el-form-item>
           <el-form-item label="多层筛选">
-            <MultiLayerFilter v-model="cform.layers" />
+            <MultiLayerFilter
+              v-model="cform.layers"
+              v-model:advanced="cform.filterOptions.advanced"
+              v-model:synonyms="cform.filterOptions.synonyms"
+              resource-type="comic"
+              :plus="isPlus"
+            />
           </el-form-item>
           <el-form-item label="数据源">
             <div class="source-groups">
@@ -1795,6 +1878,7 @@ onBeforeUnmount(() => {
           <div class="actions">
             <el-button type="primary" :loading="cSearching" @click="cSearch">搜索</el-button>
           </div>
+          <FilterStats :stats="cFilterStats" />
           <div v-if="cResults.length" class="novel-res">
             <div class="novel-res-head">
               <span>候选 {{ cResults.length }} 部（点击预览，右侧可整本下载）</span>
@@ -1815,6 +1899,9 @@ onBeforeUnmount(() => {
                 </span>
                 <el-tag size="small" type="info" effect="plain">{{ it.source }}</el-tag>
                 <el-tag v-if="it.is_cn" size="small" type="success" effect="plain">汉化</el-tag>
+                <el-tooltip v-if="it._filterReasonText" :content="it._filterReasonText" placement="top">
+                  <el-tag size="small" type="success" effect="plain">依据</el-tag>
+                </el-tooltip>
               </div>
             </div>
           </div>
@@ -1898,16 +1985,23 @@ onBeforeUnmount(() => {
                 </span>
               </el-form-item>
               <el-form-item v-if="viewMode === 'detail'" label="多层筛选">
-                <MultiLayerFilter v-model="vform.layers" />
+                <MultiLayerFilter
+                  v-model="vform.layers"
+                  v-model:advanced="vform.filterOptions.advanced"
+                  v-model:synonyms="vform.filterOptions.synonyms"
+                  resource-type="video"
+                  :plus="isPlus"
+                />
               </el-form-item>
               <div class="actions">
                 <el-button type="primary" :loading="vSearching" @click="vSearch">搜索</el-button>
                 <span v-if="vFilteredOut" class="hint">按时长过滤 {{ vFilteredOut }} 条</span>
               </div>
+              <FilterStats :stats="vFilterStats" />
               <div v-if="vResults.length" class="novel-res vresults">
                 <div class="novel-res-head">
                   <span>候选 {{ vResults.length }} 条（点击任意一行即可右侧播放）</span>
-                  <el-button size="small" link @click="vResults = []">清空</el-button>
+                  <el-button size="small" link @click="vClearResults">清空</el-button>
                 </div>
                 <div class="novel-res-list">
                   <div
@@ -1922,6 +2016,9 @@ onBeforeUnmount(() => {
                     </el-tooltip>
                     <span class="vres-dur">{{ formatDur(item.duration) || item.duration_text || '' }}</span>
                     <el-tag size="small" type="info" effect="plain">{{ item.source }}</el-tag>
+                    <el-tooltip v-if="item._filterReasonText" :content="item._filterReasonText" placement="top">
+                      <el-tag size="small" type="success" effect="plain">依据</el-tag>
+                    </el-tooltip>
                     <el-button size="small" link type="primary" @click.stop="vPreview(item)">播放</el-button>
                     <el-button size="small" link @click.stop="openExternal(item.url)">官网</el-button>
                   </div>
@@ -2027,6 +2124,7 @@ onBeforeUnmount(() => {
           已下载 <b>{{ stats.downloaded }}</b> 张
           <span class="dim">| 去重 {{ stats.dup }} | 失败 {{ stats.failed }}</span>
         </div>
+        <FilterStats :stats="imageFilterStats" />
         <div v-if="zipReady" class="zip-bar">
           <el-button
             type="success"
@@ -2278,6 +2376,7 @@ onBeforeUnmount(() => {
             v-for="(img, i) in images"
             :key="img.path"
             class="thumb"
+            :title="img.reason || ''"
             :src="img.url"
             :preview-src-list="images.map((x) => x.url)"
             :initial-index="i"

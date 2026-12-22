@@ -1,4 +1,7 @@
 import { api } from './api'
+import { filterAndRank } from './layerFilter'
+
+export { passLayers } from './layerFilter'
 
 const WATERMARK_MARKS = ['watermark', 'shuiyin', 'logo', 'mark', 'sign']
 
@@ -136,28 +139,6 @@ function passFilter(item, { minWidth, minHeight, noWatermark }) {
   return true
 }
 
-export function passLayers(item, rules) {
-  if (!rules || !rules.length) return true
-  for (const rule of rules) {
-    const words = (rule.words || '')
-      .split(/[,，、\s]+/)
-      .map((w) => w.trim().toLowerCase())
-      .filter(Boolean)
-    if (!words.length) continue
-    const hay = (
-      rule.field === 'title'
-        ? item.title || ''
-        : rule.field === 'url'
-          ? item.url || ''
-          : `${item.title || ''} ${item.url || ''}`
-    ).toLowerCase()
-    const hit = words.some((w) => hay.includes(w))
-    if (rule.mode === 'exclude' && hit) return false
-    if (rule.mode === 'include' && !hit) return false
-  }
-  return true
-}
-
 function friendlyFetchError(e) {
   const msg = e?.message || String(e)
   if (/did not match the expected pattern/i.test(msg)) return '请求被系统中断(iOS 网络错误)'
@@ -208,29 +189,50 @@ async function fetchImage(url, signal) {
 async function collectItems(keyword, source, target, filters, signal, onLog) {
   const items = []
   const seenUrls = new Set()
+  const stats = {
+    searchReturned: 0,
+    sizeFiltered: 0,
+    watermarkFiltered: 0,
+    deduped: 0
+  }
   let page = 1
   let hasMore = true
   while (items.length < target * 3 && hasMore && page <= 10 && !signal?.aborted) {
     const r = await api.search({ keyword, source, page }, signal)
     if (signal?.aborted) break
-    const list = (r.items || []).filter((i) => {
-      if (!passFilter(i, filters)) return false
-      if (seenUrls.has(i.url)) return false
-      seenUrls.add(i.url)
-      return true
-    })
-    items.push(...list)
+    const rawItems = r.items || []
+    stats.searchReturned += rawItems.length
+    for (const item of rawItems) {
+      const sizeFailed =
+        (filters.minWidth > 0 && item.width && item.width < filters.minWidth) ||
+        (filters.minHeight > 0 && item.height && item.height < filters.minHeight)
+      if (sizeFailed) {
+        stats.sizeFiltered += 1
+        continue
+      }
+      if (!filters.noWatermark) {
+        const text = `${item.url || ''} ${item.title || ''}`.toLowerCase()
+        if (WATERMARK_MARKS.some((m) => text.includes(m))) {
+          stats.watermarkFiltered += 1
+          continue
+        }
+      }
+      if (seenUrls.has(item.url)) continue
+      seenUrls.add(item.url)
+      items.push(item)
+    }
     hasMore = r.has_more !== false
     page += 1
     await sleep(300, signal)
   }
-  if (signal?.aborted) return items
+  stats.deduped = items.length
+  if (signal?.aborted) return { items, stats }
   onLog?.(
     items.length
       ? `${source}: 解析到 ${items.length} 张候选(已翻 ${page - 1} 页)`
       : `${source}: 解析到 0 张候选(已翻 ${page - 1} 页)——源站无结果、改版或被拦截`
   )
-  return items
+  return { items, stats }
 }
 
 async function pool(items, workers, fn) {
@@ -277,6 +279,7 @@ export async function runCrawl({
   aiStrictness = 'standard',
   customUrls = '',
   layers = [],
+  filterOptions = {},
   sink,
   onProgress,
   onLog,
@@ -284,6 +287,7 @@ export async function runCrawl({
 }) {
   const meta = []
   const failures = []
+  const filterStatsBySource = []
   let downloaded = 0
   let dup = 0
   let failed = 0
@@ -295,6 +299,18 @@ export async function runCrawl({
 
   for (const source of sources) {
     if (signal?.aborted) break
+    const sourceStat = {
+      source,
+      searchReturned: 0,
+      deduped: 0,
+      sizeFiltered: 0,
+      watermarkFiltered: 0,
+      includeFiltered: 0,
+      excludeFiltered: 0,
+      rankedCount: 0,
+      finalCount: 0,
+      downloadCandidates: 0
+    }
     if (!allowRandom && ['dogceo', 'catapi', 'bingwp', 'bingbg', 'picsum'].includes(source)) {
       onLog?.(`${source}: 随机图源与关键词无关，已跳过（可开启「随机源」）`)
       skipped += 1
@@ -318,6 +334,7 @@ export async function runCrawl({
           items.push(...(r.items || []).map((i) => ({ ...i, sourceUrl: u })))
           onLog?.(`自定义网址: ${u} → 提取 ${(r.items || []).length} 张`)
         }
+        sourceStat.searchReturned = items.length
         const seenUrls = new Set()
         items = items.filter((i) => {
           if (seenUrls.has(i.url)) return false
@@ -329,7 +346,7 @@ export async function runCrawl({
         }
         onLog?.(`自定义网址: 共 ${items.length} 张候选(去重后)`)
       } else {
-        items = await collectItems(
+        const collected = await collectItems(
           keyword,
           source,
           count,
@@ -337,12 +354,20 @@ export async function runCrawl({
           signal,
           onLog
         )
+        items = collected.items
+        Object.assign(sourceStat, {
+          searchReturned: collected.stats.searchReturned,
+          sizeFiltered: collected.stats.sizeFiltered,
+          watermarkFiltered: collected.stats.watermarkFiltered,
+          deduped: collected.stats.deduped
+        })
       }
       if (items.length && source !== 'custom') {
         try {
           const beforeRank = items.length
           const ranked = await api.imageRank({ keyword, items }, signal)
           if (Array.isArray(ranked.items)) items = ranked.items
+          sourceStat.deduped = items.length
           if (items.length !== beforeRank) {
             onLog?.(`${source}: 相关性排序/URL 去重 ${beforeRank} → ${items.length} 条`)
           }
@@ -350,6 +375,7 @@ export async function runCrawl({
           onLog?.(`${source}: 排序跳过（${e.message}）`)
         }
       }
+      if (source === 'custom') sourceStat.deduped = items.length
       if (aiFilter && items.length && source !== 'custom') {
         try {
           const filtered = await api.imageFilter(
@@ -362,21 +388,32 @@ export async function runCrawl({
           onLog?.(`${source}: AI 精筛失败，保留原候选（${e.message}）`)
         }
       }
-      if (layers.length) {
-        const before = items.length
-        items = items.filter((it) => passLayers(it, layers))
-        if (items.length !== before) {
-          onLog?.(`${source}: 多层筛选 ${before} → ${items.length} 条`)
-        }
-        if (!items.length) {
-          onLog?.(`${source}: 筛选后无匹配结果，跳过该源`)
-          skipped += 1
-          emit()
-          continue
-        }
+      const before = items.length
+      const filtered = filterAndRank(items, layers, { ...filterOptions, resourceType: 'image' })
+      items = filtered.items
+      Object.assign(sourceStat, {
+        includeFiltered: filtered.stats.includeFiltered,
+        excludeFiltered: filtered.stats.excludeFiltered,
+        rankedCount: filtered.stats.ranked,
+        finalCount: filtered.stats.finalCount
+      })
+      if (items.length !== before) {
+        onLog?.(
+          `${source}: 多层筛选 ${before} → ${items.length} 条` +
+            (filtered.stats.includeFiltered ? ` | 包含剔除 ${filtered.stats.includeFiltered}` : '') +
+            (filtered.stats.excludeFiltered ? ` | 排除剔除 ${filtered.stats.excludeFiltered}` : '')
+        )
+      }
+      filterStatsBySource.push(sourceStat)
+      if (!items.length) {
+        onLog?.(`${source}: 筛选后无匹配结果，跳过该源`)
+        skipped += 1
+        emit()
+        continue
       }
       const beforeBalance = items.length
       items = balanceGroups(items, count)
+      sourceStat.downloadCandidates = items.length
       if (items.length !== beforeBalance) {
         onLog?.(`${source}: 按图集均分 ${beforeBalance} → ${items.length} 张`)
       }
@@ -444,7 +481,12 @@ export async function runCrawl({
         })
         downloaded += 1
         srcDownloaded += 1
-        onProgress?.({ type: 'image', path, previewUrl: saved?.previewUrl })
+        onProgress?.({
+          type: 'image',
+          path,
+          previewUrl: saved?.previewUrl,
+          filterReason: item._filterReasonText || ''
+        })
         emit()
       } catch (e) {
         if (e.name === 'AbortError') return
@@ -505,7 +547,20 @@ export async function runCrawl({
     }
   }
   onLog?.(`任务结束: 共下载 ${downloaded} 张 | 去重 ${dup} | 失败 ${failed}`)
-  return { meta }
+  const total = (key) => filterStatsBySource.reduce((sum, s) => sum + (s[key] || 0), 0)
+  const filterStats = {
+    searchReturned: total('searchReturned'),
+    deduped: total('deduped'),
+    sizeFiltered: total('sizeFiltered'),
+    watermarkFiltered: total('watermarkFiltered'),
+    includeFiltered: total('includeFiltered'),
+    excludeFiltered: total('excludeFiltered'),
+    rankedCount: total('rankedCount'),
+    finalCount: total('finalCount'),
+    downloadCandidates: total('downloadCandidates'),
+    sources: filterStatsBySource
+  }
+  return { meta, filterStats }
 }
 
 export function createFolderSink() {

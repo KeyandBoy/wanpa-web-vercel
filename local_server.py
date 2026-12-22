@@ -12,6 +12,14 @@ PUBLIC = os.path.join(ROOT, "public")
 sys.path.insert(0, API)
 sys.path.insert(0, ROOT)
 
+# 本地启动时先加载 .env / .env.local，保证管理员主码、Plus 密钥等配置可见。
+try:
+    from env_utils import _load_dotenv_files
+    for _key, _value in _load_dotenv_files().items():
+        os.environ.setdefault(_key, _value)
+except Exception:
+    pass
+
 # 路由表与 Vercel 线上保持同一份真源（api/dispatcher.py），避免两处漂移。
 from dispatcher import ROUTES
 
