@@ -99,7 +99,7 @@ export const SOURCE_GROUPS = [
       {
         id: '05mm3a',
         label: '0505写真',
-        desc: '成人内容！0505写真图库（05mm3a.cc，原推女郎/meituta 跳转后的真实站点），关键词搜索返回图集封面与相册链接。',
+        desc: '成人内容！0505写真图库（05mm3a.cc），关键词搜索返回图集封面与相册链接。',
         tag: '成人',
         adult: true,
         tier: 'plus'

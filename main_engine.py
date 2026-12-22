@@ -1438,8 +1438,7 @@ def search_xiaohun5_page(keyword, page, per_page=20):
     else:
         url = f"https://www.xiaohun5.com/page/{page + 1}/"
     try:
-        # 直连常超时；代理 + curl_cffi 浏览器指纹可访问。
-        r = http_get_browser(url, params={"s": keyword}, timeout=25, retries=2)
+        r = http_get(url, params={"s": keyword}, timeout=25, retries=2)
     except Exception as e:
         raise ValueError(f"销魂屋访问失败: {e}") from e
     if r.status_code != 200:

@@ -97,6 +97,19 @@ class MiniSearchTests(unittest.TestCase):
         self.assertEqual(result["summary"]["status"], "not_configured")
         self.assertEqual(result["items"], [])
 
+    def test_dead_sites_are_not_listed_as_sources(self):
+        dead = {
+            "sexcom", "asiantolick", "xbookcn", "69story", "xhentai888",
+            "miaitu", "reddpics", "rule34", "0505000", "meituta",
+        }
+        self.assertFalse(dead & mini.SUPPORTED_SOURCES)
+        src_path = os.path.join(ROOT, "frontend", "src", "sources.js")
+        if os.path.exists(src_path):
+            with open(src_path, encoding="utf-8") as f:
+                src = f.read()
+            for name in dead:
+                self.assertNotIn("id: '%s'" % name, src)
+
     def test_api_handler_empty_keyword(self):
         spec = importlib.util.spec_from_file_location(
             "mini_search_handler", os.path.join(ROOT, "api", "mini-search.py")
