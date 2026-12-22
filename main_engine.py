@@ -1191,21 +1191,52 @@ def search_pornhub_page(keyword, page, per_page=20):
 
 
 def search_pornhub_albums_page(keyword, page, per_page=20):
-    """cn.pornhub.com/albums: Pornhub 图集，进图集提取大图"""
+    """cn.pornhub.com/albums: Pornhub 图集，进图集提取大图。
+
+    搜索页本身带封面图；云端经中转单次请求可能超时，先直接返回搜索页封面，
+    再尝试进图集详情页补全（详情页失败也不影响已拿到的结果）。
+    """
     try:
         r = http_get("https://cn.pornhub.com/albums", params={"search": keyword}, timeout=25, retries=2)
     except Exception as e:
         raise ValueError(f"Pornhub 图集访问失败: {e}") from e
-    albums = list(dict.fromkeys(re.findall(r'href="(/album/\d+)"', r.text)))[:8]
+    html = r.text
+    albums = list(dict.fromkeys(re.findall(r'href="(/album/\d+)"', html, re.I)))[:8]
     items = []
     seen = set()
+    # 1) 先从搜索页的图集卡片里提取封面（稳定、单次请求）
+    for m in re.finditer(
+        r'<a[^>]+href="(/album/\d+)"[^>]*>(.*?)</a>', html, re.S | re.I
+    ):
+        ap, block = m.group(1), m.group(2)
+        im = re.search(r'<img[^>]+(?:src|data-src|data-image)="(https?://(?:pix-fl|ei\.phncdn|ci\.phncdn)[^"]+)"[^>]*alt="([^"]*)"', block, re.S | re.I)
+        if not im:
+            im = re.search(r'<img[^>]+(?:src|data-src|data-image)="(https?://(?:pix-fl|ei\.phncdn|ci\.phncdn)[^"]+)"', block, re.S | re.I)
+        if not im:
+            continue
+        u = im.group(1)
+        if u in seen or "/thumb" in u or "www-static" in u or "/images/" in u or "/pics/sites/" in u:
+            continue
+        seen.add(u)
+        title = ""
+        tm = re.search(r'title="([^"]+)"', block)
+        if tm:
+            title = _html_mod_unescape(tm.group(1))
+        if not title and im.lastindex and im.lastindex >= 2:
+            title = _html_mod_unescape(im.group(2))
+        items.append({"url": u, "title": (title or keyword)[:100], "width": None, "height": None, "group": ap})
+        if len(items) >= per_page:
+            break
+    if items:
+        return items
+    # 2) 搜索页没有可用封面时，再进图集详情页提取大图
     for ap in albums:
         try:
-            ar = http_get("https://cn.pornhub.com" + ap, timeout=25, retries=2)
+            ar = http_get("https://cn.pornhub.com" + ap, timeout=20, retries=1)
         except Exception:
             continue
         title_m = re.search(r'<title>(.*?)</title>', ar.text, re.S)
-        title = re.sub(r"\s+", " ", title_m.group(1)).strip()[:100] if title_m else keyword
+        title = _html_mod_unescape(re.sub(r"\s+", " ", title_m.group(1)).strip())[:100] if title_m else keyword
         for m in re.finditer(r'<img[^>]+(?:src|data-src|data-image)="(https?://(?:pix-fl|ei\.phncdn|ci\.phncdn)[^"]+)"', ar.text):
             u = m.group(1)
             if u in seen or "/thumb" in u or "www-static" in u or "/images/" in u or "/pics/sites/" in u:
@@ -1217,6 +1248,15 @@ def search_pornhub_albums_page(keyword, page, per_page=20):
         if len(items) >= per_page:
             break
     return items
+
+
+def _html_mod_unescape(s):
+    try:
+        import html as _html
+
+        return _html.unescape(s or "")
+    except Exception:
+        return s or ""
 
 
 def search_pornpics_page(keyword, page, per_page=20):
