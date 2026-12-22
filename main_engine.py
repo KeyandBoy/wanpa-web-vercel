@@ -37,8 +37,10 @@ _ADULT_HOST_SUFFIXES = (
     "pornhub.com", "phncdn.com", "pornpics.com", "newpornpics.com", "cdni.newpornpics.com",
     "photos18.com", "knit.bid", "foamgirl.net",
     "xiurenai.com", "afxfl.com", "meitulu.me", "meirenhu.com", "ddtuku.com",
-    "jjiutu.com", "mmdb.cc", "05mm3a.cc",
+    "jjiutu.com", "mmdb.cc", "05mm3a.cc", "05mm3.cc", "mm3i.cc", "xiaohun5.com",
+    "xiutuws.com",
     "xsnvshen.com", "xsnvshen.co", "anime-pictures.net", "pictoa.com", "nsfw.xxx",
+    "konachan.net",
     "pixiv.net", "pximg.net", "qvujkzrd.cc", "hhe62.com", "xhamster.com",
     "wnacg.com", "wnacg.org", "177picyy.com", "ho5ho.com", "caitlin.top",
     "rokuhentai.com", "h-webtoon.com", "cartoon18.com",
@@ -1426,6 +1428,192 @@ def search_nsfwxxx_page(keyword, page, per_page=20):
             break
     if not items:
         raise ValueError("NSFW.xxx 没有搜索到结果")
+    return items
+
+
+def search_xiaohun5_page(keyword, page, per_page=20):
+    """xiaohun5.com(销魂屋): 中文写真，WordPress 搜索 /?s=关键词&分页 /page/N/"""
+    if page <= 0:
+        url = "https://www.xiaohun5.com/"
+    else:
+        url = f"https://www.xiaohun5.com/page/{page + 1}/"
+    try:
+        r = http_get(url, params={"s": keyword}, timeout=25, retries=2)
+    except Exception as e:
+        raise ValueError(f"销魂屋访问失败: {e}") from e
+    if r.status_code != 200:
+        raise ValueError(f"销魂屋返回 {r.status_code}")
+    items = []
+    seen = set()
+    for m in re.finditer(r'<a[^>]+href="([^"]+)"[^>]*>\s*<img[^>]+>', r.text, re.S):
+        href, tag = m.group(1), m.group(0)
+        src_m = (
+            re.search(r'data-lazy-src="([^"]+)"', tag)
+            or re.search(r'data-src="([^"]+)"', tag)
+            or re.search(r'\bsrc="([^"]+)"', tag)
+        )
+        if not src_m:
+            continue
+        img_url = html.unescape(src_m.group(1))
+        if not img_url.startswith(("http://", "https://")):
+            continue
+        low = img_url.lower()
+        if any(x in low for x in ("logo", "favicon", "avatar", "blank", "pixel", "load.gif")):
+            continue
+        if not re.search(r"\.(?:jpg|jpeg|png|webp|gif)(?:\?|$)", low):
+            continue
+        if img_url in seen:
+            continue
+        seen.add(img_url)
+        alt_m = re.search(r'alt="([^"]*)"', tag)
+        title = html.unescape(alt_m.group(1)).strip() if alt_m else ""
+        page_url = urljoin("https://www.xiaohun5.com/", html.unescape(href))
+        items.append({
+            "url": img_url,
+            "title": (title or keyword)[:140],
+            "width": None,
+            "height": None,
+            "group": page_url,
+            "pageUrl": page_url,
+        })
+        if len(items) >= per_page:
+            break
+    if not items:
+        raise ValueError("销魂屋没有搜索到结果")
+    return items
+
+
+def search_konachan_page(keyword, page, per_page=20):
+    """konachan.net: 二次元插画图库 JSON API（konachan.com 有 Cloudflare，用 .net 镜像）"""
+    tag = re.sub(r"\s+", "_", (keyword or "").strip().lower())
+    params = {"tags": tag, "limit": per_page, "page": page + 1}
+    try:
+        r = http_get("https://konachan.net/post.json", params=params, timeout=25, retries=2)
+    except Exception as e:
+        raise ValueError(f"Konachan 访问失败: {e}") from e
+    if r.status_code != 200:
+        raise ValueError(f"Konachan 返回 {r.status_code}")
+    try:
+        arr = r.json()
+    except Exception as e:
+        raise ValueError(f"Konachan 响应解析失败: {e}") from e
+    items = []
+    seen = set()
+    for p in arr if isinstance(arr, list) else []:
+        img_url = p.get("sample_url") or p.get("jpeg_url") or p.get("file_url")
+        if not img_url:
+            continue
+        img_url = img_url.replace(" ", "%20")
+        if img_url in seen:
+            continue
+        seen.add(img_url)
+        tags = (p.get("tags") or "").split()
+        title = " ".join(tags[:6])[:120] or f"konachan #{p.get('id', '')}"
+        post_url = f"https://konachan.net/post/show/{p.get('id', '')}"
+        items.append({
+            "url": img_url,
+            "title": title,
+            "width": p.get("sample_width") or p.get("width"),
+            "height": p.get("sample_height") or p.get("height"),
+            "group": post_url,
+            "pageUrl": post_url,
+        })
+        if len(items) >= per_page:
+            break
+    return items
+
+
+def search_05mm3a_page(keyword, page, per_page=20):
+    """05mm3a.cc: 0505写真图库（meituta.com 已跳转至此），搜索 /search?q=关键词"""
+    if page > 0:
+        # 第 2 页起需会员（跳转 /rsso/rupgrade），仅第一页可用
+        return []
+    try:
+        r = http_get("https://www.05mm3a.cc/search", params={"q": keyword}, timeout=25, retries=2)
+    except Exception as e:
+        raise ValueError(f"0505写真访问失败: {e}") from e
+    if r.status_code != 200:
+        raise ValueError(f"0505写真返回 {r.status_code}")
+    text = r.content.decode("utf-8", "replace") if isinstance(r.content, bytes) else r.text
+    items = []
+    seen = set()
+    pattern = re.compile(
+        r'<a[^>]+href="(/album/[^"]+)"[^>]*>\s*<img[^>]+src="(https://img\.mm3i\.cc/[^"]+)"[^>]*alt="([^"]*)"',
+        re.S,
+    )
+    for m in pattern.finditer(text):
+        href, img_url, alt = m.group(1), m.group(2), m.group(3) or ""
+        if img_url in seen:
+            continue
+        seen.add(img_url)
+        album_url = "https://www.05mm3a.cc" + html.unescape(href)
+        items.append({
+            "url": html.unescape(img_url),
+            "title": (html.unescape(alt).strip() or keyword)[:140],
+            "width": None,
+            "height": None,
+            "group": album_url,
+            "pageUrl": album_url,
+        })
+        if len(items) >= per_page:
+            break
+    if not items:
+        raise ValueError("0505写真没有搜索到结果")
+    return items
+
+
+def search_xiutuws_page(keyword, page, per_page=20):
+    """xiutuws.com(秀图网): 中文写真图库，搜索 /?s=关键词；分页 /search/关键词/page/N"""
+    if page <= 0:
+        url = "https://www.xiutuws.com/"
+        kw_params = {"s": keyword}
+    else:
+        url = f"https://www.xiutuws.com/search/{quote(keyword)}/page/{page + 1}"
+        kw_params = None
+    try:
+        r = http_get(url, params=kw_params, timeout=25, retries=2)
+    except Exception as e:
+        raise ValueError(f"秀图网访问失败: {e}") from e
+    if r.status_code != 200:
+        raise ValueError(f"秀图网返回 {r.status_code}")
+    text = r.content.decode("utf-8", "replace") if isinstance(r.content, bytes) else r.text
+    items = []
+    seen = set()
+    for m in re.finditer(r'<li[^>]+class="wp-block-post[^"]*"[^>]*>(.*?)</li>', text, re.S):
+        seg = m.group(1)
+        link_m = re.search(r'<a[^>]+href="([^"]+)"', seg)
+        img_m = re.search(r'<img[^>]+data-src="([^"]+)"', seg) or re.search(r'<img[^>]+src="([^"]+)"', seg)
+        if not link_m or not img_m:
+            continue
+        href = html.unescape(link_m.group(1))
+        img_url = html.unescape(img_m.group(1))
+        if img_url.startswith("//"):
+            img_url = "https:" + img_url
+        if img_url.startswith("/"):
+            img_url = "https://www.xiutuws.com" + img_url
+        if not img_url.startswith(("http://", "https://")):
+            continue
+        low = img_url.lower()
+        if "load.gif" in low or any(x in low for x in ("logo", "favicon", "avatar", "blank", "pixel")):
+            continue
+        if img_url in seen:
+            continue
+        seen.add(img_url)
+        title_m = re.search(r'wp-block-post-title[^>]*>\s*<a[^>]*>(.*?)</a>', seg, re.S)
+        title = html.unescape(re.sub(r"<[^>]+>", "", title_m.group(1))).strip() if title_m else ""
+        page_url = urljoin("https://www.xiutuws.com/", href)
+        items.append({
+            "url": img_url,
+            "title": (title or keyword)[:140],
+            "width": None,
+            "height": None,
+            "group": page_url,
+            "pageUrl": page_url,
+        })
+        if len(items) >= per_page:
+            break
+    if not items:
+        raise ValueError("秀图网没有搜索到结果")
     return items
 
 

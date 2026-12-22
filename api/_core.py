@@ -35,6 +35,10 @@ from main_engine import (
     search_ddtuku_page,
     search_pictoa_page,
     search_nsfwxxx_page,
+    search_xiaohun5_page,
+    search_konachan_page,
+    search_05mm3a_page,
+    search_xiutuws_page,
     search_pxhere_page,
     search_so360_page,
     search_sogou_page,
@@ -78,7 +82,7 @@ def api_search(keyword, source, page, count=20):
     source = source.lower()
     EN_SOURCES = {
         "pornhub", "pornhub-albums", "pornpics", "newpornpics", "pictoa", "nsfwxxx",
-        "foamgirl", "openverse", "wikimedia", "wallhaven",
+        "konachan", "foamgirl", "openverse", "wikimedia", "wallhaven",
         "wallhere", "yande", "pxhere", "pixabay", "unsplash", "giphy",
         "anime-pictures", "pixiv", "pexels",
     }
@@ -144,6 +148,18 @@ def api_search(keyword, source, page, count=20):
         has_more = bool(items)
     elif source == "nsfwxxx":
         items = search_nsfwxxx_page(keyword, max(page - 1, 0))
+        has_more = bool(items)
+    elif source == "xiaohun5":
+        items = search_xiaohun5_page(keyword, max(page - 1, 0))
+        has_more = bool(items)
+    elif source == "konachan":
+        items = search_konachan_page(keyword, max(page - 1, 0))
+        has_more = bool(items)
+    elif source == "05mm3a":
+        items = search_05mm3a_page(keyword, max(page - 1, 0))
+        has_more = bool(items)
+    elif source == "xiutuws":
+        items = search_xiutuws_page(keyword, max(page - 1, 0))
         has_more = bool(items)
     elif source == "photos18":
         items = search_photos18_page(keyword, max(page - 1, 0))

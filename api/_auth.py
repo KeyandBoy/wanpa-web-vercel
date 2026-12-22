@@ -85,6 +85,7 @@ def is_plus_source(source):
     plus = {
         "hhe62", "foamgirl", "pixiv", "anime-pictures", "meitulu", "xsnvshen",
         "pornpics", "newpornpics", "meirenhu", "ddtuku", "pictoa", "nsfwxxx",
+        "xiaohun5", "konachan", "05mm3a", "xiutuws",
         "photos18", "pornhub", "pornhub-albums", "xxknit",
         "aaanovel", "1000novel", "hhhbook", "canovel", "h528", "alicesw",
         "bdsmcafe", "chyoa",

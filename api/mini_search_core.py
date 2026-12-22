@@ -17,7 +17,7 @@ SUPPORTED_SOURCES = {
     "wallhaven", "wallhere", "yande", "anime-pictures", "pixiv", "giphy",
     "pexels", "pxhere", "xiurenai", "meitulu", "xsnvshen", "cg51", "hhe62",
     "pornhub", "pornhub-albums", "pornpics", "newpornpics", "meirenhu", "ddtuku",
-    "pictoa", "nsfwxxx", "photos18",
+    "pictoa", "nsfwxxx", "xiaohun5", "konachan", "05mm3a", "xiutuws", "photos18",
     "xxknit", "foamgirl", "twitter", "youtube",
 }
 RANDOM_SOURCES = {"dogceo", "catapi", "bingwp", "bingbg", "picsum"}

@@ -87,6 +87,30 @@ export const SOURCE_GROUPS = [
         tag: '成人',
         adult: true,
         tier: 'plus'
+      },
+      {
+        id: 'xiaohun5',
+        label: '销魂屋',
+        desc: '成人内容！销魂屋，中文美女写真图库，关键词搜索返回图集封面；需经中转访问。',
+        tag: '成人',
+        adult: true,
+        tier: 'plus'
+      },
+      {
+        id: '05mm3a',
+        label: '0505写真',
+        desc: '成人内容！0505写真图库（05mm3a.cc，原推女郎/meituta 跳转后的真实站点），关键词搜索返回图集封面与相册链接。',
+        tag: '成人',
+        adult: true,
+        tier: 'plus'
+      },
+      {
+        id: 'xiutuws',
+        label: '秀图网',
+        desc: '成人内容！秀图网，中文写真套图站（ROSI/4K 等），关键词搜索返回图集封面与文章链接。',
+        tag: '成人',
+        adult: true,
+        tier: 'plus'
       }
     ]
   },
@@ -255,6 +279,14 @@ export const SOURCE_GROUPS = [
         tier: 'plus'
       },
       {
+        id: 'konachan',
+        label: 'Konachan',
+        desc: '成人内容！Konachan 二次元插画图库（.net 镜像），按英文 tag 关键词搜索返回插画；需海外节点。',
+        tag: '成人',
+        adult: true,
+        tier: 'plus'
+      },
+      {
         id: 'photos18',
         label: 'Photos18',
         desc: '成人内容！Photos18 色情图片站，关键词搜索返回图片；需海外节点。出站代理：Vercel 环境变量 ADULT_PROXY=http://user:pass@host:port（只影响成人源，未配回落 PROXY）。',
@@ -331,9 +363,9 @@ export const SIMPLE_GROUPS = [
     label: '国内成人写真',
     tag: '成人',
     adult: true,
-    desc: '美图录/秀色女神/hhe62美图/美人湖/大东图库（Plus 专属，成人内容）',
+    desc: '美图录/秀色女神/hhe62美图/美人湖/大东图库/销魂屋/0505写真/秀图网（Plus 专属，成人内容）',
     tier: 'plus',
-    sources: ['meitulu', 'xsnvshen', 'hhe62', 'meirenhu', 'ddtuku']
+    sources: ['meitulu', 'xsnvshen', 'hhe62', 'meirenhu', 'ddtuku', 'xiaohun5', '05mm3a', 'xiutuws']
   },
   {
     id: 'cg51',
@@ -389,9 +421,9 @@ export const SIMPLE_GROUPS = [
     label: '海外成人',
     tag: '成人',
     adult: true,
-    desc: '海外成人图库：Pornhub/PornHub图集/PornPics/NewPornPics/Pictoa/NSFW.xxx/Photos18（需海外节点）',
+    desc: '海外成人图库：Pornhub/PornHub图集/PornPics/NewPornPics/Pictoa/NSFW.xxx/Konachan/Photos18（需海外节点）',
     tier: 'plus',
-    sources: ['pornhub', 'pornhub-albums', 'pornpics', 'newpornpics', 'pictoa', 'nsfwxxx', 'photos18']
+    sources: ['pornhub', 'pornhub-albums', 'pornpics', 'newpornpics', 'pictoa', 'nsfwxxx', 'konachan', 'photos18']
   }
 ]
 
