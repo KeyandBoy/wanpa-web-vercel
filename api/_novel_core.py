@@ -720,16 +720,19 @@ def search_novel(keyword, source, page=1, per_page=20, count=None):
             break
     if not items:
         raise ValueError(f"{SITES[source]['label']} 没有搜索到结果")
-    # 标题统一为简体中文；英文源再额外翻译
+    # 标题统一为简体中文；英文源并发批量翻译（逐条同步翻译在云端会拖超时）
     if not SITES[source]["zh"]:
-        for it in items:
-            try:
-                t = _t2s(to_zh(it["title"]))
+        try:
+            from trans_svc import translate_many
+
+            tr = translate_many([it["title"] for it in items])
+            for it in items:
+                t = _t2s(tr.get(it["title"], it["title"]))
                 if t and t != it["title"]:
                     it["title_en"] = it["title"]
                     it["title"] = t
-            except Exception:
-                pass
+        except Exception:
+            pass
     else:
         for it in items:
             it["title"] = _t2s(it["title"])
@@ -1096,10 +1099,20 @@ def _chyoa_search(keyword, page=1, per_page=20):
         if url in seen:
             continue
         seen.add(url)
-        items.append({"title": _t2s(to_zh(title))[:120] if not re.search(r"[\u4e00-\u9fff]", title) else _t2s(title)[:120],
-                      "title_en": title[:120], "url": url, "source": "chyoa"})
+        items.append({"title": title[:120], "title_en": title[:120], "url": url, "source": "chyoa"})
     if not items:
         raise ValueError("CHYOA 没有搜索到结果")
+    # 并发批量翻译英文标题（逐条同步调用在云端会超时）
+    try:
+        from trans_svc import translate_many
+
+        tr = translate_many([it["title"] for it in items])
+        for it in items:
+            t = _t2s(tr.get(it["title"], it["title"]))
+            if t and t != it["title"]:
+                it["title"] = t[:120]
+    except Exception:
+        pass
     return items[:per_page], len(items) > per_page
 
 
