@@ -955,12 +955,27 @@ def _alice_reader_content(chapter_id):
 
 
 def _alicesw_text(url):
-    """爱丽丝书屋：新版 /read/{id} 走 reader ticket API；旧版回退 .read-content。"""
+    """爱丽丝书屋：新版 /read/{id} 走 reader ticket API；旧版回退 .read-content。
+
+    /books/{id} 书籍页会先抓章节列表，取第一章 /read/{id} 交给 reader API。
+    """
     m = re.search(r"/read/(\d+)", url or "")
     if m:
         text = _alice_reader_content(m.group(1))
         if text and len(text) > 50:
             return text
+        return None
+    if "/books/" in (url or ""):
+        try:
+            chs = _alicesw_chapters_url(url)
+        except Exception:
+            chs = []
+        for ch in chs[:2]:
+            cm = re.search(r"/read/(\d+)", ch.get("url") or "")
+            if cm:
+                text = _alice_reader_content(cm.group(1))
+                if text and len(text) > 50:
+                    return text
         return None
     for _ in range(3):
         try:
