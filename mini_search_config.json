@@ -1,0 +1,10 @@
+{
+  "sources": ["baidu"],
+  "perSourceCount": 5,
+  "minWidth": 512,
+  "minHeight": 768,
+  "concurrency": 4,
+  "watermarkFilter": true,
+  "deduplicate": true,
+  "timeoutSeconds": 20
+}

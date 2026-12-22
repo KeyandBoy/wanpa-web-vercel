@@ -131,7 +131,10 @@ def _get(url, params=None, referer=None, retries=2):
     p = _proxy()
     proxies = {"http": p, "https": p} if p else None
     last_err = None
-    headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"}
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8",
+    }
     if referer:
         headers["Referer"] = referer
     # Vercel 无本机代理时优先走 ADULT_RELAY，Cloudflare 站点（ho5ho 等）直连
@@ -441,7 +444,7 @@ def _ho5_search_page(p, base, keyword):
     if r.status_code != 200:
         return []
     items = []
-    for card in re.finditer(r'<article class="ho5ho-v2-card">(.*?)</article>', r.text, re.S):
+    for card in re.finditer(r'<article class="ho5ho-v2-card"[^>]*>(.*?)</article>', r.text, re.S):
         block = card.group(1)
         hm = re.search(r'class="ho5ho-v2-card-cover[^"]*"[^>]*href="([^"]+)"', block)
         if not hm:
@@ -450,7 +453,7 @@ def _ho5_search_page(p, base, keyword):
         title = _strip(tm.group(1)) if tm else ""
         if len(title) < 2:
             continue
-        im = re.search(r"<img[^>]+src=\"([^\"]+)\"", block)
+        im = re.search(r"<img[^>]+data-src=\"([^\"]+)\"[^>]*>", block) or re.search(r"<img[^>]+src=\"([^\"]+)\"", block)
         items.append({"title": title[:120], "url": _abs(hm.group(1), base), "source": "ho5ho", "cover": _abs(im.group(1), base) if im else None})
     return items
 
@@ -1229,8 +1232,10 @@ def search_comic(keyword, source="wnacg", page=1, per_page=20, count=None):
         raise ValueError("不支持的漫画源: " + source)
     conf = COMICS[source]
     kw = keyword
+    # 繁中站（ho5ho）以及 general 中文站直接原词搜索；只有明确的外文站才翻译关键词。
+    # 之前 zh_TW 被转成“已婚婦女”导致 ho5ho 搜不到结果且多一次外部翻译请求。
     fn = SEARCH_LANG.get(conf.get("lang", "general"))
-    if fn:
+    if fn and conf.get("lang") not in ("zh_TW", "general"):
         kw = fn(keyword) or keyword
 
     def fetch(p):

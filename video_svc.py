@@ -759,6 +759,14 @@ def resolve_video(url, mode="auto"):
         return _result_from_candidates(url, [_cand_from_url(url, "direct", "直链")], stage="direct")
 
     # S1: 站点特判
+    # 玩偶姐姐：页面参数 + embed token 纯 Python 解 m3u8（yt-dlp 不支持该站）
+    if mode in ("auto", "ytdlp") and _is_doll_page(url):
+        try:
+            return _resolve_doll(url)
+        except Exception as e:
+            errors.append(f"doll: {e}")
+            if mode == "ytdlp":
+                raise ValueError(_assemble_error(errors))
     if mode in ("auto", "ytdlp") and _is_xhamster_page(url):
         try:
             r = _resolve_xhamster(url)
@@ -2104,6 +2112,8 @@ def _resolve_xhamster(url):
 
 def _referer_for_host(url):
     host = url.split("/")[2].lower() if url.startswith("http") else ""
+    if "cdn2020.com" in host:
+        return "https://hongkongdollvideo.com/"
     if "phncdn" in host:
         return "https://www.pornhub.com/"
     if "bilivideo" in host or "biliimg" in host:
@@ -2153,6 +2163,47 @@ def _is_xhamster_page(url):
         )
     except Exception:
         return False
+
+
+def _is_doll_page(url):
+    try:
+        net = urlparse(url).netloc.lower()
+        return net.endswith("hongkongdollvideo.com") and "/video/" in urlparse(url).path
+    except Exception:
+        return False
+
+
+def _resolve_doll(url):
+    """玩偶姐姐（hongkongdollvideo）专用解析：页面参数 + embed token 解出 m3u8。"""
+    from doll_svc import resolve_doll
+
+    info = resolve_doll(url)
+    stream = info["stream"]
+    is_hls = ".m3u8" in stream.lower()
+    _note_resolve(url, stream)
+    title = info.get("title") or _guess_title(url)
+    return {
+        "title": title,
+        "title_en": None,
+        "duration": None,
+        "url": stream,
+        "format": "hls" if is_hls else "mp4",
+        "size_bytes": None,
+        "is_hls": is_hls,
+        "stage": "doll",
+        "source_url": url,
+        "candidates": [
+            {
+                "url": stream,
+                "ext": "m3u8" if is_hls else "mp4",
+                "kind": "hls" if is_hls else "direct",
+                "quality": "",
+                "from": urlparse(stream).netloc.lower() if stream else "",
+                "label": "hls" if is_hls else "mp4",
+            }
+        ],
+        "poster": info.get("poster") or None,
+    }
 
 
 def stream_direct(url, range_header, extra_headers=None):

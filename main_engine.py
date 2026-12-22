@@ -43,7 +43,7 @@ _ADULT_HOST_SUFFIXES = (
     "8muses.io", "ilikecomix.com",
     # 成人小说 / 视频源（走 ADULT_RELAY 中转时需命中成人域名判定）
     "thothub.vip", "thothub.to", "xnxx.com", "xvideos.com",
-    "hongkongdollvideo.com", "aaanovel.com", "1000novel.com", "hhhbook.com",
+    "hongkongdollvideo.com", "cdn2020.com", "aaanovel.com", "1000novel.com", "hhhbook.com",
     "canovel.com", "h528.com", "69story.com", "bdsmcafe.com", "chyoa.com",
     "alicesw.com", "xbookcn.net", "zfxdrshm.top",
 )

@@ -1,11 +1,14 @@
 """玩偶姐姐 / 麻豆系成人视频源（hongkongdollvideo.com）。
 
 - 列表/搜索：静态解析 video-item 卡片（标题/缩略图/链接）
-- 播放地址：不再使用 Playwright，改由 resolve_video 的 yt-dlp / 页面嗅探回落
+- 播放地址：页面内嵌 __PAGE__PARAMS__（XOR）+ embed token（MD5 派生 key XOR），
+  纯 Python 解出 m3u8 地址，无需浏览器。
 
 参考 TVSpider 的 doll.js 思路；Vercel 上已移除浏览器依赖。
 """
 
+import hashlib
+import json
 import os
 import re
 import threading
@@ -146,4 +149,62 @@ def _sanitize_kw(kw):
     kw = re.sub(r"\s+", "+", kw)
     kw = re.sub(r"[^A-Za-z0-9\u4e00-\u9fa5+]+", "", kw)
     return quote(kw, safe="+")
+
+
+def _decode_page_params(html):
+    """解 hongkongdollvideo 页面内嵌 __PAGE__PARAMS__（最后 32 位为 XOR key）。"""
+    m = re.search(r'var __PAGE__PARAMS__\s*=\s*"([^"]+)"', html or "")
+    if not m:
+        raise ValueError("未找到 __PAGE__PARAMS__")
+    s = m.group(1)
+    key = s[-32:]
+    enc = s[:-32]
+    raw = bytes(int(enc[i : i + 2], 16) ^ ord(key[(i // 2) % len(key)]) for i in range(0, len(enc), 2))
+    return json.loads(raw.decode("utf-8", "replace"))
+
+
+def _decode_embed_token(token):
+    """解 embed 页 token（前 10 位时间戳派生 MD5 key + XOR）。"""
+    ts = token[-10:]
+    enc = token[:-10]
+    md5 = hashlib.md5(ts.encode()).hexdigest()
+    key = md5[8:24][::-1]
+    out = []
+    for i in range(0, len(enc), 2):
+        b = int(enc[i : i + 2], 16)
+        out.append(chr(b ^ ord(key[(i // 2) % len(key)])))
+    return json.loads("".join(out))
+
+
+def resolve_doll(url):
+    """视频页 → m3u8 直链。解析流程：
+    1. 取页面 HTML，解 __PAGE__PARAMS__ 得 embedUrl（带 token）；
+    2. 解 token 得 stream 地址（m3u8/mp4）与标题/poster；
+    3. 返回与 video_svc.resolve_video 相同的候选结构（字段在调用处补全）。
+    """
+    r = _fetch(url)
+    if getattr(r, "status_code", 0) != 200:
+        raise ValueError("玩偶姐姐页面访问失败(HTTP %s)" % getattr(r, "status_code", "?"))
+    cfg = _decode_page_params(r.text)
+    embed = ((cfg.get("player") or {}).get("embedUrl") or "").strip()
+    if "token=" not in embed:
+        raise ValueError("玩偶姐姐未找到 embedUrl/token")
+    token = embed.split("token=", 1)[1].strip()
+    info = _decode_embed_token(token)
+    stream = (info.get("stream") or "").strip()
+    if not stream.startswith("http"):
+        raise ValueError("玩偶姐姐未解析到播放地址")
+    title = info.get("title") or ""
+    try:
+        from urllib.parse import unquote
+        title = unquote(title)
+    except Exception:
+        pass
+    return {
+        "title": _t2s(title)[:200] if title else "",
+        "stream": stream,
+        "poster": info.get("poster") or "",
+        "id": info.get("id") or "",
+        "url": info.get("url") or url,
+    }
 

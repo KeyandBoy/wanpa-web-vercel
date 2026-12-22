@@ -31,7 +31,7 @@ ALLOW = (
     "sexacg.xyz", "hentaiclap.com", "hentairun.com", "allporncomic.com",
     "8muses.io", "ilikecomix.com",
     # 成人视频
-    "thothub.vip", "thothub.to", "xnxx.com", "xvideos.com", "hongkongdollvideo.com",
+    "thothub.vip", "thothub.to", "xnxx.com", "xvideos.com", "hongkongdollvideo.com", "cdn2020.com",
     # 成人小说
     "aaanovel.com", "1000novel.com", "hhhbook.com", "canovel.com", "h528.com",
     "69story.com", "bdsmcafe.com", "chyoa.com", "alicesw.com", "xbookcn.net",

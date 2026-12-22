@@ -720,20 +720,8 @@ def search_novel(keyword, source, page=1, per_page=20, count=None):
             break
     if not items:
         raise ValueError(f"{SITES[source]['label']} 没有搜索到结果")
-    # 标题统一为简体中文；英文源并发批量翻译（逐条同步翻译在云端会拖超时）
-    if not SITES[source]["zh"]:
-        try:
-            from trans_svc import translate_many
-
-            tr = translate_many([it["title"] for it in items])
-            for it in items:
-                t = _t2s(tr.get(it["title"], it["title"]))
-                if t and t != it["title"]:
-                    it["title_en"] = it["title"]
-                    it["title"] = t
-        except Exception:
-            pass
-    else:
+    # 中文站标题转简体；英文源(BDSMCafe)保留原文，避免云端调用翻译接口拖到超时
+    if SITES[source]["zh"]:
         for it in items:
             it["title"] = _t2s(it["title"])
     return items[:per_page], len(items) > per_page
@@ -1102,17 +1090,7 @@ def _chyoa_search(keyword, page=1, per_page=20):
         items.append({"title": title[:120], "title_en": title[:120], "url": url, "source": "chyoa"})
     if not items:
         raise ValueError("CHYOA 没有搜索到结果")
-    # 并发批量翻译英文标题（逐条同步调用在云端会超时）
-    try:
-        from trans_svc import translate_many
-
-        tr = translate_many([it["title"] for it in items])
-        for it in items:
-            t = _t2s(tr.get(it["title"], it["title"]))
-            if t and t != it["title"]:
-                it["title"] = t[:120]
-    except Exception:
-        pass
+    # 保留英文原标题，避免云端翻译接口超时拖垮搜索接口
     return items[:per_page], len(items) > per_page
 
 
