@@ -209,11 +209,9 @@ def translate_to_zh(text):
 SITES = {
     "aaanovel": {"url": "https://aaanovel.com/", "label": "AAA成人小说", "zh": True},
     "1000novel": {"url": "https://1000novel.com/", "label": "1000成人小说", "zh": True},
-    "xbookcn": {"url": "https://xbookcn.net/", "label": "中文成人文学", "zh": True},
     "hhhbook": {"url": "https://hhhbook.com/", "label": "3H淫书", "zh": True},
     "canovel": {"url": "https://canovel.com/", "label": "CA情色小说", "zh": True},
     "h528": {"url": "http://www.h528.com/", "label": "风月文学网", "zh": True},
-    "69story": {"url": "https://69story.com/", "label": "69成人小说", "zh": True},
     "biquga": {"url": "https://www.biquga.com/", "label": "笔趣阁", "zh": True},
     "txt800": {"url": "https://www.txt800.cc/", "label": "800小说网", "zh": True},
     "bqgnovels": {"url": "https://bqgnovels.com/", "label": "新笔趣阁", "zh": True},
@@ -675,11 +673,6 @@ def search_novel(keyword, source, page=1, per_page=20, count=None):
         return _alicesw_search(keyword, page, per_page)
     if source == "chyoa":
         return _chyoa_search(keyword, page, per_page)
-    # xbookcn / 69story 站内搜索不可用，直接提示
-    if source == "xbookcn":
-        raise ValueError("中文成人文学(xbookcn)站内搜索只返回作品分类，无法按关键词直接检索文章；建议改用 AAA成人小说/3H淫书等支持关键词搜索的源")
-    if source == "69story":
-        raise ValueError("69成人小说搜索接口异常（站点反爬/需繁体关键词），建议改用 AAA成人小说/3H淫书等源")
     base = SITES[source]["url"].rstrip("/") + "/"
     # WordPress 系站点（AAA/1000/3H/CA/风月/BDSMCafe）统一走 GET ?s=，
     # 搜索结果正文链接带 rel="bookmark"，比原先 POST 后抓全页 <a> 干净得多。

@@ -22,19 +22,21 @@ CREDS = json.load(open(os.path.join(BASE, "creds.json"), encoding="utf-8"))
 LISTEN = ("127.0.0.1", 18082)
 UPSTREAM = ("127.0.0.1", 7897)
 ALLOW = (
-    "pornhub.com", "phncdn.com", "pornpics.com", "photos18.com", "sex.com",
-    "asiantolick.com", "knit.bid", "foamgirl.net", "xiurenai.com", "afxfl.com",
-    "meitulu.me", "xsnvshen.com", "xsnvshen.co", "anime-pictures.net",
+    "pornhub.com", "phncdn.com", "pornpics.com", "newpornpics.com", "cdni.newpornpics.com",
+    "photos18.com", "knit.bid", "foamgirl.net",
+    "xiurenai.com", "afxfl.com", "meitulu.me", "meirenhu.com", "ddtuku.com",
+    "jjiutu.com", "mmdb.cc", "05mm3a.cc",
+    "xsnvshen.com", "xsnvshen.co", "anime-pictures.net", "pictoa.com", "nsfw.xxx",
     "pixiv.net", "pximg.net", "qvujkzrd.cc", "hhe62.com", "xhamster.com",
     "wnacg.com", "wnacg.org", "177picyy.com", "ho5ho.com", "caitlin.top",
-    "rokuhentai.com", "h-webtoon.com", "cartoon18.com", "xhentai888.xyz",
+    "rokuhentai.com", "h-webtoon.com", "cartoon18.com",
     "sexacg.xyz", "hentaiclap.com", "hentairun.com", "allporncomic.com",
     "8muses.io", "ilikecomix.com",
     # 成人视频
     "thothub.vip", "thothub.to", "xnxx.com", "xvideos.com", "hongkongdollvideo.com", "cdn2020.com",
     # 成人小说
     "aaanovel.com", "1000novel.com", "hhhbook.com", "canovel.com", "h528.com",
-    "69story.com", "bdsmcafe.com", "chyoa.com", "alicesw.com", "xbookcn.net",
+    "bdsmcafe.com", "chyoa.com", "alicesw.com",
     "zfxdrshm.top",
 )
 LOG = os.path.join(BASE, "relay.log")

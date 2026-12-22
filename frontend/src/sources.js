@@ -71,6 +71,22 @@ export const SOURCE_GROUPS = [
         tag: '成人',
         adult: true,
         tier: 'plus'
+      },
+      {
+        id: 'meirenhu',
+        label: '美人湖',
+        desc: '成人内容！美人湖，中文性感美女写真图集站，关键词搜索返回图集封面；国内直连可用。',
+        tag: '成人',
+        adult: true,
+        tier: 'plus'
+      },
+      {
+        id: 'ddtuku',
+        label: '大东图库',
+        desc: '成人内容！大东图库，中文写真套图站（PANS/国模/JVID 等），关键词搜索返回图集封面与相册链接。',
+        tag: '成人',
+        adult: true,
+        tier: 'plus'
       }
     ]
   },
@@ -215,17 +231,33 @@ export const SOURCE_GROUPS = [
         tier: 'plus'
       },
       {
-        id: 'photos18',
-        label: 'Photos18',
-        desc: '成人内容！Photos18 色情图片站，关键词搜索返回图片；需海外节点。出站代理：Vercel 环境变量 ADULT_PROXY=http://user:pass@host:port（只影响成人源，未配回落 PROXY）。',
+        id: 'newpornpics',
+        label: 'NewPornPics',
+        desc: '成人内容！NewPornPics 高清色情图片站，关键词匹配 explore 分类页，返回高清大图；需海外节点。',
         tag: '成人',
         adult: true,
         tier: 'plus'
       },
       {
-        id: 'asiantolick',
-        label: 'AsianToLick',
-        desc: '成人内容！AsianToLick 亚洲色情图片站，关键词搜索返回原图；需海外节点。出站代理：Vercel 环境变量 ADULT_PROXY=http://user:pass@host:port（只影响成人源，未配回落 PROXY）。',
+        id: 'pictoa',
+        label: 'Pictoa',
+        desc: '成人内容！Pictoa 欧美大型图库，关键词搜索返回图集封面；需海外节点。',
+        tag: '成人',
+        adult: true,
+        tier: 'plus'
+      },
+      {
+        id: 'nsfwxxx',
+        label: 'NSFW.xxx',
+        desc: '成人内容！NSFW.xxx 图片站，关键词搜索返回用户图集图片；需海外节点。',
+        tag: '成人',
+        adult: true,
+        tier: 'plus'
+      },
+      {
+        id: 'photos18',
+        label: 'Photos18',
+        desc: '成人内容！Photos18 色情图片站，关键词搜索返回图片；需海外节点。出站代理：Vercel 环境变量 ADULT_PROXY=http://user:pass@host:port（只影响成人源，未配回落 PROXY）。',
         tag: '成人',
         adult: true,
         tier: 'plus'
@@ -299,9 +331,9 @@ export const SIMPLE_GROUPS = [
     label: '国内成人写真',
     tag: '成人',
     adult: true,
-    desc: '美图录/秀色女神/hhe62美图（Plus 专属，成人内容）',
+    desc: '美图录/秀色女神/hhe62美图/美人湖/大东图库（Plus 专属，成人内容）',
     tier: 'plus',
-    sources: ['meitulu', 'xsnvshen', 'hhe62']
+    sources: ['meitulu', 'xsnvshen', 'hhe62', 'meirenhu', 'ddtuku']
   },
   {
     id: 'cg51',
@@ -357,9 +389,9 @@ export const SIMPLE_GROUPS = [
     label: '海外成人',
     tag: '成人',
     adult: true,
-    desc: '海外成人图库：Pornhub/PornHub图集/PornPics/Photos18/AsianToLick/Sex.com（需海外节点）',
+    desc: '海外成人图库：Pornhub/PornHub图集/PornPics/NewPornPics/Pictoa/NSFW.xxx/Photos18（需海外节点）',
     tier: 'plus',
-    sources: ['pornhub', 'pornhub-albums', 'pornpics', 'photos18', 'asiantolick', 'sexcom']
+    sources: ['pornhub', 'pornhub-albums', 'pornpics', 'newpornpics', 'pictoa', 'nsfwxxx', 'photos18']
   }
 ]
 
@@ -498,11 +530,9 @@ export const videoSourceMap = Object.fromEntries(VIDEO_SOURCES.map((s) => [s.id,
 export const NOVEL_SOURCES = [
   { id: 'aaanovel', label: 'AAA成人小说', desc: 'AAA成人小说，中文情色文学，关键词搜索返回小说文章；需代理。', tag: '中文', adult: true, tier: 'plus' },
   { id: '1000novel', label: '1000成人小说', desc: '1000成人小说，中文情色文学；需代理。', tag: '中文', adult: true, tier: 'plus' },
-  { id: 'xbookcn', label: '中文成人文学', desc: '中文成人文学网（Blogger），长篇/短篇情色小说；需代理。', tag: '中文', adult: true, tier: 'plus' },
   { id: 'hhhbook', label: '3H淫书', desc: '3H淫书，中文情色小说；需代理。', tag: '中文', adult: true, tier: 'plus' },
   { id: 'canovel', label: 'CA情色小说', desc: 'CA情色小说，中文成人文学；需代理。', tag: '中文', adult: true, tier: 'plus' },
   { id: 'h528', label: '风月文学网', desc: '风月文学网，中文情色文学；需代理。', tag: '中文', adult: true, tier: 'plus' },
-  { id: '69story', label: '69成人小说', desc: '69成人小说网，中文成人文学；需代理。', tag: '中文', adult: true, tier: 'plus' },
   { id: 'biquga', label: '笔趣阁', desc: '笔趣阁（biquga.com），中文网文小说库；Vercel 云上可直接访问。', tag: '中文', tier: 'lite' },
   { id: 'txt800', label: '800小说网', desc: '800小说网（txt800.cc），中文网文小说下载站，关键词搜索返回书页，整本 TXT 下载；Vercel 云上可直接访问。', tag: '中文', tier: 'lite' },
   { id: 'bqgnovels', label: '新笔趣阁', desc: '新笔趣阁（bqgnovels.com），中文网文小说库，JSON API 干净搜索，分章节阅读/整本下载；Vercel 云上可直接访问。', tag: '中文', tier: 'lite' },
@@ -573,7 +603,7 @@ export const SIMPLE_NOVEL_GROUPS = [
     adult: true,
     desc: 'AAA成人小说/1000成人小说/中文成人文学/3H淫书/CA情色小说/风月文学网/69成人小说/爱丽丝书屋/hhe62小说',
     tier: 'plus',
-    sources: ['aaanovel', '1000novel', 'xbookcn', 'hhhbook', 'canovel', 'h528', '69story', 'alicesw', 'hhe62']
+    sources: ['aaanovel', '1000novel', 'hhhbook', 'canovel', 'h528', 'alicesw', 'hhe62']
   },
   {
     id: 'porn_en',
@@ -615,7 +645,6 @@ export const COMIC_GROUPS = [
       { id: 'wnacg', label: '绅士漫画', desc: '绅士漫画（wnacg.com），汉化本子/漫画图集，搜索后整本下载；需海外网络。', tag: '全类型' },
       { id: 'caitlin', label: 'Caitlin', desc: 'caitlin.top，英文站多语 H 漫图库，关键词翻成英文搜索，整本下载；国内直连可用。', tag: '全类型' },
       { id: '177picyy', label: '177picyy', desc: '177picyy.com，日文站图集，关键词翻成日文搜索，搜索后整本下载；国内直连可用。', tag: '全类型' },
-      { id: 'xhentai888', label: 'xhentai888', desc: 'xhentai888.xyz，中文漫画合集，搜索不可用、按最新列表整本下载；国内直连可用。', tag: '全类型' },
       { id: 'sexacg', label: 'SexACG', desc: 'sexacg.xyz，CG/漫画合集图库，整本下载；国内直连可用。', tag: '全类型' },
       { id: 'hentaiclap', label: 'HentaiClap', desc: 'hentaiclap.com，英文站 Manga/Doujin/Western 混合图集，关键词翻成英文搜索，整本下载；需海外网络。', tag: '全类型' },
       { id: 'hentairun', label: 'HentaiRun', desc: 'hentairun.com，英文站 Manga/Doujinshi/Western/CG 全类型图集，关键词翻成英文搜索，整本下载；需海外网络。', tag: '全类型' }
@@ -651,8 +680,8 @@ export const SIMPLE_COMIC_GROUPS = [
     id: 'general',
     label: '全类型',
     tag: '按站翻译',
-    desc: '绅士漫画/xhentai888/SexACG 中文站原词搜；177picyy 日文站翻日文；Caitlin/HentaiClap/HentaiRun 英文站翻英文',
-    sources: ['wnacg', 'caitlin', '177picyy', 'xhentai888', 'sexacg', 'hentaiclap', 'hentairun']
+    desc: '绅士漫画/SexACG 中文站原词搜；177picyy 日文站翻日文；Caitlin/HentaiClap/HentaiRun 英文站翻英文',
+    sources: ['wnacg', 'caitlin', '177picyy', 'sexacg', 'hentaiclap', 'hentairun']
   }
 ]
 

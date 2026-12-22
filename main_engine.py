@@ -1,5 +1,6 @@
 import argparse
 import hashlib
+import html
 import json
 import os
 import random
@@ -33,19 +34,21 @@ IMAGE_EXTS = (".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp")
 
 # 成人源域名（图片搜索/图床下载）：这些域名优先走 ADULT_PROXY，未配回落 PROXY。
 _ADULT_HOST_SUFFIXES = (
-    "pornhub.com", "phncdn.com", "pornpics.com", "photos18.com", "sex.com",
-    "asiantolick.com", "knit.bid", "foamgirl.net", "xiurenai.com", "afxfl.com",
-    "meitulu.me", "xsnvshen.com", "xsnvshen.co", "anime-pictures.net",
+    "pornhub.com", "phncdn.com", "pornpics.com", "newpornpics.com", "cdni.newpornpics.com",
+    "photos18.com", "knit.bid", "foamgirl.net",
+    "xiurenai.com", "afxfl.com", "meitulu.me", "meirenhu.com", "ddtuku.com",
+    "jjiutu.com", "mmdb.cc", "05mm3a.cc",
+    "xsnvshen.com", "xsnvshen.co", "anime-pictures.net", "pictoa.com", "nsfw.xxx",
     "pixiv.net", "pximg.net", "qvujkzrd.cc", "hhe62.com", "xhamster.com",
     "wnacg.com", "wnacg.org", "177picyy.com", "ho5ho.com", "caitlin.top",
-    "rokuhentai.com", "h-webtoon.com", "cartoon18.com", "xhentai888.xyz",
+    "rokuhentai.com", "h-webtoon.com", "cartoon18.com",
     "sexacg.xyz", "hentaiclap.com", "hentairun.com", "allporncomic.com",
     "8muses.io", "ilikecomix.com",
     # 成人小说 / 视频源（走 ADULT_RELAY 中转时需命中成人域名判定）
     "thothub.vip", "thothub.to", "xnxx.com", "xvideos.com",
     "hongkongdollvideo.com", "cdn2020.com", "aaanovel.com", "1000novel.com", "hhhbook.com",
-    "canovel.com", "h528.com", "69story.com", "bdsmcafe.com", "chyoa.com",
-    "alicesw.com", "xbookcn.net", "zfxdrshm.top",
+    "canovel.com", "h528.com", "bdsmcafe.com", "chyoa.com",
+    "alicesw.com", "zfxdrshm.top",
 )
 
 
@@ -293,53 +296,6 @@ def search_bing_page(keyword, page, per_page=35, session=None, extra=None):
                     "height": data.get("mh"),
                 }
             )
-    return items
-
-
-def search_sexcom_page(keyword, page, per_page=20):
-    """Sex.com 成人图片搜索，返回图片候选。"""
-    try:
-        from curl_cffi import requests as cr
-    except Exception:
-        r = http_get(
-            "https://www.sex.com/search/pictures",
-            params={"query": keyword, "page": page},
-            timeout=25,
-        )
-        text = r.text
-    else:
-        url = "https://www.sex.com/search/pictures"
-        proxies = _pick_proxies(url)
-        r = cr.get(
-            url,
-            params={"query": keyword, "page": page},
-            impersonate="chrome",
-            timeout=25,
-            proxies=proxies,
-            headers={"Referer": "https://www.sex.com/"},
-        )
-        if r.status_code != 200:
-            raise ValueError(f"Sex.com 返回 {r.status_code}")
-        text = r.text
-    items, seen = [], set()
-    soup = BeautifulSoup(text, "html.parser")
-    for img in soup.select("img"):
-        image_url = img.get("data-src") or img.get("src") or ""
-        if not image_url.startswith(("http://", "https://")) or image_url in seen:
-            continue
-        seen.add(image_url)
-        link = img.find_parent("a")
-        href = (link.get("href") or "") if link else ""
-        items.append({
-            "url": image_url,
-            "thumb": image_url,
-            "title": img.get("alt") or keyword,
-            "sourceUrl": urljoin("https://www.sex.com/", href) if href else "",
-            "is_album": "/album" in href,
-            "album_url": urljoin("https://www.sex.com/", href) if "/album" in href else "",
-        })
-        if len(items) >= per_page:
-            break
     return items
 
 
@@ -1278,6 +1234,201 @@ def search_pornpics_page(keyword, page, per_page=20):
     return items
 
 
+def search_newpornpics_page(keyword, page, per_page=20):
+    """newpornpics.com: 高清porn图片站 (explore/关键词)，返回大量高清图，结构清晰"""
+    kw = keyword.replace(" ", "-").lower()
+    url = f"https://newpornpics.com/explore/{kw}/"
+    try:
+        r = http_get(url, timeout=25, retries=2)
+    except Exception as e:
+        # 如果explore失败，尝试带参数形式
+        try:
+            r = http_get("https://newpornpics.com/?q=" + keyword, timeout=25)
+        except Exception as e2:
+            raise ValueError(f"NewPornPics 访问失败: {e}") from e
+    if r.status_code != 200:
+        raise ValueError(f"NewPornPics 返回 {r.status_code}")
+    items = []
+    seen = set()
+    # 提取 cdni.newpornpics.com 的高清图 + alt/title
+    for m in re.finditer(r'(?:data-src|src)=["\']([^"\']*cdni\.newpornpics\.com[^"\']+?\.(?:jpg|jpeg|webp|png))["\'][^>]*?(?:alt=["\']([^"\']{5,120}))?', r.text, re.I):
+        u = m.group(1)
+        title = (m.group(2) or keyword).strip() if m.group(2) else keyword
+        if u in seen or any(x in u.lower() for x in ("logo", "favicon", "blank", "pixel")):
+            continue
+        seen.add(u)
+        items.append({
+            "url": u,
+            "title": title[:140],
+            "width": None,
+            "height": None,
+            "pageUrl": url
+        })
+        if len(items) >= per_page * 3:  # 多采集一些，支持分页
+            break
+    start = max(page, 0) * per_page
+    return items[start:start + per_page]
+
+
+def search_meirenhu_page(keyword, page, per_page=20):
+    """meirenhu.com(美人湖): 中文写真，搜索 /s/关键词.html，支持分页 -2.html"""
+    enc = quote(keyword)
+    if page <= 0:
+        url = f"https://www.meirenhu.com/s/{enc}.html"
+    else:
+        url = f"https://www.meirenhu.com/s/{enc}-{page + 1}.html"
+    try:
+        r = http_get(url, timeout=25, retries=2)
+    except Exception as e:
+        raise ValueError(f"美人湖访问失败: {e}") from e
+    if r.status_code != 200:
+        raise ValueError(f"美人湖返回 {r.status_code}")
+    items = []
+    seen = set()
+    pattern = re.compile(
+        r'<li[^>]*class="[^"]*i_list[^"]*"[^>]*>\s*<a href="(/pic/\d+\.html)"[^>]*>\s*'
+        r'<img[^>]+data-src="([^"]+)"[^>]*alt="([^"]*)"[^>]*>.*?'
+        r'(?:<div class="meta-title">(.*?)</div>)?',
+        re.S,
+    )
+    for m in pattern.finditer(r.text):
+        href, img_url, alt, meta = m.group(1), m.group(2), m.group(3), m.group(4) or ""
+        title = html.unescape(re.sub(r"<[^>]+>", "", meta)).strip() or html.unescape(alt).strip() or keyword
+        img_url = html.unescape(img_url)
+        if img_url.startswith("//"):
+            img_url = "https:" + img_url
+        if img_url in seen:
+            continue
+        seen.add(img_url)
+        items.append({
+            "url": img_url,
+            "title": title[:140],
+            "width": None,
+            "height": None,
+            "group": "https://www.meirenhu.com" + href,
+            "pageUrl": "https://www.meirenhu.com" + href,
+        })
+        if len(items) >= per_page:
+            break
+    if not items:
+        raise ValueError("美人湖没有搜索到结果")
+    return items
+
+
+def search_ddtuku_page(keyword, page, per_page=20):
+    """ddtuku.com(大东图库): 中文写真，搜索 /?s=关键词，取封面图与相册链接"""
+    try:
+        r = http_get("https://www.ddtuku.com/", params={"s": keyword}, timeout=25, retries=2)
+    except Exception as e:
+        raise ValueError(f"大东图库访问失败: {e}") from e
+    if r.status_code != 200:
+        raise ValueError(f"大东图库返回 {r.status_code}")
+    items = []
+    seen = set()
+    pattern = re.compile(
+        r'<a[^>]+href="(https://www\.05mm3a\.cc/album/[^"]+)"[^>]*>\s*'
+        r'<img[^>]+(?:src|data-src)="(https://img\.05mm3a\.cc/[^"]+)"[^>]*alt="([^"]*)"',
+        re.S,
+    )
+    for m in pattern.finditer(r.text):
+        album, img_url, alt = m.group(1), m.group(2), m.group(3)
+        title = html.unescape(alt).strip() or keyword
+        if img_url in seen:
+            continue
+        seen.add(img_url)
+        items.append({
+            "url": img_url,
+            "title": title[:140],
+            "width": None,
+            "height": None,
+            "group": album,
+            "pageUrl": album,
+        })
+        if len(items) >= per_page:
+            break
+    if not items:
+        raise ValueError("大东图库没有搜索到结果")
+    return items
+
+
+def search_pictoa_page(keyword, page, per_page=20):
+    """pictoa.com: 欧美大型图库，/?s=关键词&p=页码"""
+    params = {"s": keyword}
+    if page > 0:
+        params["p"] = page + 1
+    try:
+        r = http_get("https://www.pictoa.com/", params=params, timeout=25, retries=2)
+    except Exception as e:
+        raise ValueError(f"Pictoa 访问失败: {e}") from e
+    if r.status_code != 200:
+        raise ValueError(f"Pictoa 返回 {r.status_code}")
+    items = []
+    seen = set()
+    for m in re.finditer(r'<img\b[^>]+data-lazy-src="(https://t\d*\.pictoa\.com/[^"]+)"[^>]*>', r.text):
+        img_url = m.group(1)
+        tag = m.group(0)
+        alt_m = re.search(r'alt="([^"]*)"', tag)
+        title = html.unescape(alt_m.group(1)).strip() if alt_m else keyword
+        # 相册链接在 img 前面的 <a href="...">
+        pre = r.text[max(0, m.start() - 600):m.start()]
+        hrefs = re.findall(r'href="(https://www\.pictoa\.com/albums/[^"]+)"', pre)
+        album = hrefs[-1] if hrefs else r.url
+        if img_url in seen:
+            continue
+        seen.add(img_url)
+        items.append({
+            "url": img_url,
+            "title": title[:140],
+            "width": None,
+            "height": None,
+            "group": album,
+            "pageUrl": album,
+        })
+        if len(items) >= per_page:
+            break
+    if not items:
+        raise ValueError("Pictoa 没有搜索到结果")
+    return items
+
+
+def search_nsfwxxx_page(keyword, page, per_page=20):
+    """nsfw.xxx: 用户图集/图片，/?s=关键词&page=页码"""
+    params = {"s": keyword}
+    if page > 0:
+        params["page"] = page + 1
+    try:
+        r = http_get("https://nsfw.xxx/", params=params, timeout=25, retries=2)
+    except Exception as e:
+        raise ValueError(f"NSFW.xxx 访问失败: {e}") from e
+    if r.status_code != 200:
+        raise ValueError(f"NSFW.xxx 返回 {r.status_code}")
+    items = []
+    seen = set()
+    pattern = re.compile(
+        r'<img[^>]+src="(https://cdn\d+\.nsfw\.xxx/photo/\d+/[^"]+?\.jpg)"[^>]*alt="([^"]*)"',
+        re.S,
+    )
+    for m in pattern.finditer(r.text):
+        img_url, alt = m.group(1), m.group(2)
+        img_url = img_url.replace("/photo/300/", "/photo/480/")
+        title = html.unescape(alt).strip() or keyword
+        if img_url in seen:
+            continue
+        seen.add(img_url)
+        items.append({
+            "url": img_url,
+            "title": title[:140],
+            "width": None,
+            "height": None,
+            "pageUrl": r.url,
+        })
+        if len(items) >= per_page:
+            break
+    if not items:
+        raise ValueError("NSFW.xxx 没有搜索到结果")
+    return items
+
+
 def search_photos18_page(keyword, page, per_page=20):
     """photos18.com: 色情图片搜索"""
     try:
@@ -1295,27 +1446,6 @@ def search_photos18_page(keyword, page, per_page=20):
         items.append({"url": u, "title": keyword, "width": None, "height": None})
         if len(items) >= per_page:
             break
-    return items
-
-
-def search_asiantolick_page(keyword, page, per_page=20):
-    """asiantolick.com: 亚洲色情图片（原图在 telegra.ph）"""
-    try:
-        r = http_get("https://asiantolick.com/search", params={"q": keyword}, timeout=25)
-    except Exception as e:
-        raise ValueError(f"AsianToLick 访问失败: {e}") from e
-    items = []
-    seen = set()
-    for m in re.finditer(r'<img[^>]+(?:src|data-src)="(https?://wsrv\.nl[^"]+)"', r.text):
-        u = m.group(1)
-        mm = re.search(r"url=([^&]+)", u)
-        if mm:
-            orig = requests.utils.unquote(mm.group(1))
-            if orig.startswith("http") and orig not in seen:
-                seen.add(orig)
-                items.append({"url": orig, "title": keyword, "width": None, "height": None})
-                if len(items) >= per_page:
-                    break
     return items
 
 

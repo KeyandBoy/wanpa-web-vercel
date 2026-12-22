@@ -56,13 +56,6 @@ COMICS = {
         "lang": "ja",
         "force_zh": True,
     },
-    "xhentai888": {
-        "url": "https://xhentai888.xyz/",
-        "label": "xhentai888",
-        "hosts": ["xhentai888.xyz"],
-        "lang": "general",
-        "force_zh": True,
-    },
     "sexacg": {
         "url": "https://www.sexacg.xyz/",
         "label": "SexACG",
@@ -726,72 +719,6 @@ def _c18_pages(url, limit=None):
     return {"title": title or url.split("/")[-1], "images": images}
 
 
-# ============================== xhentai888 ==============================
-def _x88_search_page(p, base, keyword):
-    r = _get("https://xhentai888.xyz/?latest")
-    if r.status_code != 200:
-        return []
-    txt = _decode_text(r)
-    items = []
-    seen = set()
-    for m in re.finditer(r'<a href="\?novel(\d+)/" title="([^"]+)"', txt):
-        url = "https://xhentai888.xyz/?novel%s/" % m.group(1)
-        if url in seen:
-            continue
-        seen.add(url)
-        items.append({"title": m.group(2)[:120], "url": url, "source": "xhentai888", "cover": None})
-    covers = re.findall(r'<img[^>]+src="(https://img1\.du8\.in/titlepic/[^"]+)"', txt)
-    for i, it in enumerate(items):
-        if i < len(covers):
-            it["cover"] = covers[i]
-    return items
-
-
-def _x88_pages(url, limit=None):
-    m = re.search(r"novel(\d+)", url)
-    if not m:
-        raise ValueError("xhentai888 链接无效")
-    nid = m.group(1)
-    chaps = []
-    p = 0
-    while True:
-        u = "https://xhentai888.xyz/?novel%s/" % nid
-        if p:
-            u += "?p=%d" % p
-        r = _get(u)
-        if r.status_code != 200:
-            break
-        txt = _decode_text(r)
-        found = sorted(set(int(x) for x in re.findall(r"chapter(\d+)\.html", txt)))
-        new = [x for x in found if x not in chaps]
-        chaps = sorted(set(chaps + new))
-        if not new or p > 30:
-            break
-        p += 1
-    if not chaps:
-        raise ValueError("xhentai888 未找到章节")
-
-    def fetch(cn):
-        try:
-            r = _get("https://xhentai888.xyz/?novel%s/chapter%d.html" % (nid, cn))
-        except Exception:
-            return []
-        if r.status_code != 200:
-            return []
-        return re.findall(r"https://img1\.du8\.in/hmpic/[^\"'\s>]+", _decode_text(r))
-
-    images = _grab_chapters(chaps, fetch, limit)
-    if not images:
-        raise ValueError("xhentai888 未提取到图片地址")
-    try:
-        r = _get("https://xhentai888.xyz/?novel%s/" % nid)
-        tm = re.search(r"<h1[^>]*>(.*?)</h1>", _decode_text(r), re.S)
-        title = _strip(tm.group(1)) if tm else ""
-    except Exception:
-        title = ""
-    return {"title": title or nid, "images": images}
-
-
 # ============================== sexacg ==============================
 def _sex_search_page(p, base, keyword):
     """SexACG 2026 新版：WordPress 站内搜索 GET /?s=，结果 /comic/{id}/"""
@@ -1212,7 +1139,6 @@ _FN_PREFIX = {
     "rokuhentai": "_rok_",
     "h-webtoon": "_hwt_",
     "cartoon18": "_c18_",
-    "xhentai888": "_x88_",
     "sexacg": "_sex_",
     "hentaiclap": "_hcp_",
     "hentairun": "_hrun_",

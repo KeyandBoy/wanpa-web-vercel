@@ -16,8 +16,9 @@ SUPPORTED_SOURCES = {
     "google", "yahoo", "pixabay", "unsplash", "openverse", "wikimedia",
     "wallhaven", "wallhere", "yande", "anime-pictures", "pixiv", "giphy",
     "pexels", "pxhere", "xiurenai", "meitulu", "xsnvshen", "cg51", "hhe62",
-    "pornhub", "pornhub-albums", "pornpics", "sexcom", "photos18",
-    "asiantolick", "xxknit", "foamgirl", "twitter", "youtube",
+    "pornhub", "pornhub-albums", "pornpics", "newpornpics", "meirenhu", "ddtuku",
+    "pictoa", "nsfwxxx", "photos18",
+    "xxknit", "foamgirl", "twitter", "youtube",
 }
 RANDOM_SOURCES = {"dogceo", "catapi", "bingwp", "bingbg", "picsum"}
 WATERMARK_MARKS = ("watermark", "shuiyin", "logo", "mark", "sign")

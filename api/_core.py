@@ -14,7 +14,6 @@ from main_engine import (
     http_get,
     pixabay_page,
     search_anime_pictures_page,
-    search_asiantolick_page,
     search_baidu_page,
     search_bing_page,
     search_duitang_page,
@@ -31,9 +30,13 @@ from main_engine import (
     search_pornhub_albums_page,
     search_pornhub_page,
     search_pornpics_page,
+    search_newpornpics_page,
+    search_meirenhu_page,
+    search_ddtuku_page,
+    search_pictoa_page,
+    search_nsfwxxx_page,
     search_pxhere_page,
     search_so360_page,
-    search_sexcom_page,
     search_sogou_page,
     search_tuchong_page,
     search_twitter_page,
@@ -74,10 +77,10 @@ def _get_bing_session():
 def api_search(keyword, source, page, count=20):
     source = source.lower()
     EN_SOURCES = {
-        "pornhub", "pornhub-albums", "pornpics", "asiantolick", "sexcom",
-        "foamgirl", "openverse", "wikimedia", "wallhaven", "wallhere", "yande",
-        "pxhere", "pixabay", "unsplash", "giphy", "anime-pictures", "pixiv",
-        "pexels",
+        "pornhub", "pornhub-albums", "pornpics", "newpornpics", "pictoa", "nsfwxxx",
+        "foamgirl", "openverse", "wikimedia", "wallhaven",
+        "wallhere", "yande", "pxhere", "pixabay", "unsplash", "giphy",
+        "anime-pictures", "pixiv", "pexels",
     }
     if source in EN_SOURCES:
         try:
@@ -127,14 +130,23 @@ def api_search(keyword, source, page, count=20):
     elif source == "pornpics":
         items = search_pornpics_page(keyword, max(page - 1, 0))
         has_more = bool(items)
-    elif source == "sexcom":
-        items = search_sexcom_page(keyword, max(page - 1, 0))
+    elif source == "newpornpics":
+        items = search_newpornpics_page(keyword, max(page - 1, 0))
+        has_more = bool(items)
+    elif source == "meirenhu":
+        items = search_meirenhu_page(keyword, max(page - 1, 0))
+        has_more = bool(items)
+    elif source == "ddtuku":
+        items = search_ddtuku_page(keyword, max(page - 1, 0))
+        has_more = bool(items)
+    elif source == "pictoa":
+        items = search_pictoa_page(keyword, max(page - 1, 0))
+        has_more = bool(items)
+    elif source == "nsfwxxx":
+        items = search_nsfwxxx_page(keyword, max(page - 1, 0))
         has_more = bool(items)
     elif source == "photos18":
         items = search_photos18_page(keyword, max(page - 1, 0))
-        has_more = bool(items)
-    elif source == "asiantolick":
-        items = search_asiantolick_page(keyword, max(page - 1, 0))
         has_more = bool(items)
     elif source == "xxknit":
         items = search_xxknit_page(keyword, max(page - 1, 0) + 1)
@@ -204,7 +216,7 @@ def api_search(keyword, source, page, count=20):
         items, has_more = fetch_images(source, page, count)
     else:
         raise ValueError("不支持的数据源: " + source)
-    if source in ("pornhub-albums", "pornpics", "asiantolick", "foamgirl"):
+    if source in ("pornhub-albums", "pornpics", "foamgirl"):
         try:
             from trans_svc import translate_many
 
