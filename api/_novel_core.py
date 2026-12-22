@@ -50,6 +50,27 @@ def _session():
 def _get(url, params=None, session=None, retries=2):
     last_err = None
     p = _proxy()
+    # Vercel 无本机代理时优先走 ADULT_RELAY（中转端 curl_cffi 过 Cloudflare），
+    # 避免直连拿到 200 挑战页/403 或超时。
+    if not p and session is None:
+        try:
+            from env_utils import env
+
+            if env("ADULT_RELAY"):
+                from main_engine import _relay_fetch
+
+                return _relay_fetch(
+                    url,
+                    params=params,
+                    timeout=25,
+                    headers={
+                        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+                        "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8",
+                    },
+                    retries=1,
+                )
+        except Exception as e:
+            last_err = e
     for attempt in range(retries):
         try:
             if session:

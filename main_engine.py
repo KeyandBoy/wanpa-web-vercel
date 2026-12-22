@@ -116,6 +116,13 @@ def http_get(url, params=None, timeout=20, retries=3, session=None, verify=True,
     last = None
     proxies = _pick_proxies(url, session)
     relay_ok = _relay_eligible(url)
+    # Vercel 无本机代理但配置了 ADULT_RELAY：成人源优先走中转，避免直连被源站
+    # 降级成 200 空壳页（如 Pornhub 相册）时错误地当成“无结果”。
+    if relay_ok and not proxies and session is None:
+        try:
+            return _relay_fetch(url, params=params, timeout=timeout, headers=headers)
+        except Exception as e:
+            last = e
     for i in range(retries):
         try:
             client = session if session is not None else requests

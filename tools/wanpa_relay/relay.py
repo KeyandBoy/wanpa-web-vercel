@@ -221,43 +221,66 @@ class ProxyHandler(BaseHTTPRequestHandler):
             if v:
                 fwd[k] = v
         try:
-            import requests as rq
-
-            kw = dict(
-                headers=fwd,
-                timeout=(10, 35),
-                allow_redirects=True,
-                proxies={"http": "http://127.0.0.1:7897", "https": "http://127.0.0.1:7897"},
-                stream=True,
-            )
+            # 优先用 curl_cffi 仿浏览器指纹：Cloudflare 站点（ho5ho/chyoa 等）
+            # 对普通 python requests TLS 指纹会直接 403。
+            proxies = {"http": "http://127.0.0.1:7897", "https": "http://127.0.0.1:7897"}
+            status = None
+            ctype = "application/octet-stream"
+            body = b""
+            furl = target
             try:
-                r = rq.get(target, **kw)
-            except rq.exceptions.SSLError:
-                # 个别源站证书链不完整（如 asiantolick），中转取回时放宽校验重试
-                r = rq.get(target, verify=False, **kw)
-            ctype = r.headers.get("Content-Type", "application/octet-stream")
-            body = bytearray()
-            over = False
-            for chunk in r.iter_content(65536):
-                body += chunk
-                if len(body) > 30 * 1024 * 1024:
-                    over = True
-                    break
-            r.close()
-            if over:
+                from curl_cffi import requests as crq
+
+                hdrs = dict(fwd)
+                hdrs.setdefault(
+                    "User-Agent",
+                    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+                    "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+                )
+                r = crq.get(
+                    target,
+                    headers=hdrs,
+                    timeout=35,
+                    allow_redirects=True,
+                    proxies=proxies,
+                    impersonate="chrome",
+                    verify=False,
+                )
+                status = r.status_code
+                ctype = r.headers.get("Content-Type", ctype)
+                body = r.content
+                furl = r.url
+            except Exception as e1:
+                _log("curl_cffi fail %s %r; fallback requests" % (host, e1))
+                import requests as rq
+
+                r = rq.get(
+                    target,
+                    headers=fwd,
+                    timeout=(10, 35),
+                    allow_redirects=True,
+                    proxies=proxies,
+                    verify=False,
+                    stream=True,
+                )
+                status = r.status_code
+                ctype = r.headers.get("Content-Type", ctype)
+                body = r.content
+                furl = r.url
+            if len(body) > 30 * 1024 * 1024:
                 _log("fetch too large %s" % host)
                 self._deny(502, "response too large")
                 return
-            furl = r.url if r.url.isascii() else quote(r.url, safe=":/?&=%")
+            furl = furl if furl.isascii() else quote(furl, safe=":/?&=%")
             try:
-                self.send_response(r.status_code)
+                self.send_response(status)
                 self.send_header("Content-Type", ctype)
                 self.send_header("Content-Length", str(len(body)))
                 self.send_header("X-Final-Url", furl)
                 self.send_header("Connection", "close")
                 self.end_headers()
-                self.wfile.write(bytes(body))
-                _log("fetch %s %d %d" % (host, r.status_code, len(body)))
+                self.wfile.write(body)
+                _log("fetch %s %d %d" % (host, status, len(body)))
             except Exception as e:
                 _log("fetch send err %s %r" % (host, e))
         except Exception as e:

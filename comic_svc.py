@@ -134,6 +134,18 @@ def _get(url, params=None, referer=None, retries=2):
     headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"}
     if referer:
         headers["Referer"] = referer
+    # Vercel 无本机代理时优先走 ADULT_RELAY，Cloudflare 站点（ho5ho 等）直连
+    # 在云端 IP 上会被 403 空结果；中转端用 curl_cffi 指纹可正常取回。
+    if not p:
+        try:
+            from env_utils import env
+
+            if env("ADULT_RELAY"):
+                from main_engine import _relay_fetch
+
+                return _relay_fetch(url, params=params, timeout=25, headers=headers, retries=1)
+        except Exception as e:
+            last_err = e
     for attempt in range(retries):
         try:
             s = cr.Session()
