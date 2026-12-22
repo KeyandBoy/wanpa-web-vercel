@@ -273,6 +273,8 @@ export async function runCrawl({
   workers = 4,
   qualityGate = true,
   allowRandom = false,
+  aiFilter = false,
+  aiStrictness = 'standard',
   customUrls = '',
   layers = [],
   sink,
@@ -346,6 +348,18 @@ export async function runCrawl({
           }
         } catch (e) {
           onLog?.(`${source}: 排序跳过（${e.message}）`)
+        }
+      }
+      if (aiFilter && items.length && source !== 'custom') {
+        try {
+          const filtered = await api.imageFilter(
+            { keyword, items: items.slice(0, 80), strictness: aiStrictness },
+            signal
+          )
+          if (Array.isArray(filtered.items)) items = filtered.items
+          onLog?.(`${source}: AI 精筛后 ${items.length} 条（调用 ${filtered.stats?.sent || 0} 条）`)
+        } catch (e) {
+          onLog?.(`${source}: AI 精筛失败，保留原候选（${e.message}）`)
         }
       }
       if (layers.length) {

@@ -40,6 +40,8 @@ const form = reactive({
   noWatermark: false,
   qualityGate: true,
   allowRandom: false,
+  aiFilter: false,
+  aiStrictness: 'standard',
   layers: []
 })
 
@@ -509,6 +511,8 @@ async function start() {
       noWatermark: form.noWatermark,
       qualityGate: form.qualityGate,
       allowRandom: form.allowRandom,
+      aiFilter: form.aiFilter,
+      aiStrictness: form.aiStrictness,
       workers: form.workers,
       customUrls: form.customUrls,
       layers: form.layers,
@@ -1606,6 +1610,20 @@ onBeforeUnmount(() => {
           <el-form-item label="随机源">
             <el-switch v-model="form.allowRandom" />
             <span class="hint">默认跳过与关键词无关的随机图片源</span>
+          </el-form-item>
+          <el-form-item v-if="viewMode === 'detail'" label="AI 精筛">
+            <el-switch v-model="form.aiFilter" />
+            <el-select
+              v-model="form.aiStrictness"
+              size="small"
+              style="width: 96px; margin-left: 8px"
+              :disabled="!form.aiFilter"
+            >
+              <el-option label="宽松" value="loose" />
+              <el-option label="标准" value="standard" />
+              <el-option label="严格" value="strict" />
+            </el-select>
+            <span class="hint">默认关闭；需要配置 DEEPSEEK_KEY，失败时保留候选</span>
           </el-form-item>
         </el-form>
 

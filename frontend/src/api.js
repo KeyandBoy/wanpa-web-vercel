@@ -45,6 +45,16 @@ export const api = {
       if (!r.ok) await throwApiError(r, '图片排序失败')
       return r.json()
     }),
+  imageFilter: (payload, signal) =>
+    fetch('/api/image-filter', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal
+    }).then(async (r) => {
+      if (!r.ok) await throwApiError(r, 'AI 精筛失败')
+      return r.json()
+    }),
   pageImages: (url, signal) =>
     fetch(`/api/page-images?url=${encodeURIComponent(url)}`, { signal }).then(async (r) => {
       if (!r.ok) await throwApiError(r, '网页解析失败')
