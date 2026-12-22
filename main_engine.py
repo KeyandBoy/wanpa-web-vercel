@@ -1438,7 +1438,8 @@ def search_xiaohun5_page(keyword, page, per_page=20):
     else:
         url = f"https://www.xiaohun5.com/page/{page + 1}/"
     try:
-        r = http_get(url, params={"s": keyword}, timeout=25, retries=2)
+        # 直连常超时；代理 + curl_cffi 浏览器指纹可访问。
+        r = http_get_browser(url, params={"s": keyword}, timeout=25, retries=2)
     except Exception as e:
         raise ValueError(f"销魂屋访问失败: {e}") from e
     if r.status_code != 200:
@@ -1524,7 +1525,7 @@ def search_konachan_page(keyword, page, per_page=20):
 
 
 def search_05mm3a_page(keyword, page, per_page=20):
-    """05mm3a.cc: 0505写真图库（meituta.com 已跳转至此），搜索 /search?q=关键词"""
+    """05mm3a.cc: 0505写真图库，搜索 /search?q=关键词"""
     if page > 0:
         # 第 2 页起需会员（跳转 /rsso/rupgrade），仅第一页可用
         return []
