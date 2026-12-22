@@ -131,12 +131,13 @@ def _get(url, params=None, referer=None, retries=2):
     p = _proxy()
     proxies = {"http": p, "https": p} if p else None
     last_err = None
+    headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"}
+    if referer:
+        headers["Referer"] = referer
     for attempt in range(retries):
         try:
             s = cr.Session()
-            s.headers.update({"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"})
-            if referer:
-                s.headers.update({"Referer": referer})
+            s.headers.update(headers)
             r = s.get(
                 url,
                 params=params,
@@ -145,9 +146,32 @@ def _get(url, params=None, referer=None, retries=2):
                 proxies=proxies,
                 allow_redirects=True,
             )
+            if r.status_code != 200 and not p:
+                # Vercel 直连被拦时走 ADULT_RELAY 中转再取一次
+                try:
+                    from env_utils import env
+
+                    if env("ADULT_RELAY"):
+                        from main_engine import _relay_fetch
+
+                        rr = _relay_fetch(url, params=params, timeout=25, headers=headers, retries=1)
+                        if getattr(rr, "status_code", 0) == 200:
+                            return rr
+                except Exception as e2:
+                    last_err = e2
             return r
         except Exception as e:
             last_err = e
+            if not p:
+                try:
+                    from env_utils import env
+
+                    if env("ADULT_RELAY"):
+                        from main_engine import _relay_fetch
+
+                        return _relay_fetch(url, params=params, timeout=25, headers=headers, retries=1)
+                except Exception as e2:
+                    last_err = e2
             if attempt < retries - 1:
                 import time
                 time.sleep(1)
@@ -362,10 +386,14 @@ def _p177_search_page(p, base, keyword):
     items = []
     for art in re.finditer(r"<article[^>]*>(.*?)</article>", r.text, re.S):
         block = art.group(1)
-        hm = re.search(r'rel="bookmark" href="([^"]+)"', block)
+        hm = re.search(r'<a[^>]+href="([^"]+)"[^>]*rel="bookmark"', block) or re.search(
+            r'<a[^>]+rel="bookmark"[^>]*href="([^"]+)"', block
+        )
         if not hm:
             continue
-        tm = re.search(r"<h2[^>]*>\s*<a[^>]*>(.*?)</a>", block, re.S)
+        tm = re.search(r"<h2[^>]*>\s*<a[^>]*>(.*?)</a>", block, re.S) or re.search(
+            r"<h2[^>]*>.*?</h2>", block, re.S
+        )
         title = _strip(tm.group(1)) if tm else ""
         if len(title) < 2:
             continue
@@ -381,9 +409,11 @@ def _p177_pages(url, limit=None):
         raise ValueError("177picyy 访问失败(HTTP %d)" % r.status_code)
     tm = re.search(r"<h1[^>]*>(.*?)</h1>", r.text, re.S)
     title = _strip(tm.group(1)) if tm else ""
-    imgs = re.findall(r'data-lazy-src="(http://img\.177picyy\.com/uploads/[^"]+)"', r.text)
+    imgs = []
+    for m in re.finditer(r"<img[^>]+(?:data-lazy-src|data-src|src)=\"(https?://img\.177picyy\.com/uploads/[^\"]+)\"", r.text, re.I):
+        imgs.append(m.group(1))
     if not imgs:
-        imgs = re.findall(r'src="(http://img\.177picyy\.com/uploads/[^"]+)"', r.text)
+        imgs = re.findall(r"https?://img\.177picyy\.com/uploads/[^\"'\s<>]+", r.text)
     imgs = list(dict.fromkeys(imgs))
     if not imgs:
         raise ValueError("177picyy 未提取到图片地址")
@@ -749,75 +779,91 @@ def _x88_pages(url, limit=None):
 
 # ============================== sexacg ==============================
 def _sex_search_page(p, base, keyword):
-    r = _get(base + "vodsearch/-------------/", params={"wd": keyword, "page": p})
+    """SexACG 2026 新版：WordPress 站内搜索 GET /?s=，结果 /comic/{id}/"""
+    params = {"s": keyword}
+    if p > 1:
+        params["paged"] = p
+    r = _get(base.rstrip("/") + "/", params=params)
     if r.status_code != 200:
         return []
     items = []
-    for m in re.finditer(r'<a class="hl-item-thumb hl-lazy" href="(/voddetail-(\d+)/)" title="([^"]*)" data-original="([^"]+)"', r.text):
-        cover = m.group(4) or ""
-        if cover.startswith("//"):
-            cover = "https:" + cover
-        items.append({"title": m.group(3)[:120], "url": base.rstrip("/") + m.group(1), "source": "sexacg", "cover": cover})
+    seen = set()
+    for art in re.finditer(r'<article[^>]*class="[^"]*post[^"]*"[^>]*>(.*?)</article>', r.text, re.S):
+        block = art.group(1)
+        hm = re.search(r'<h2[^>]*class="[^"]*entry-title[^"]*"[^>]*>\s*<a[^>]+href="([^"]+)"[^>]*>(.*?)</a>', block, re.S)
+        if not hm:
+            continue
+        url = _abs(hm.group(1), base)
+        if url in seen:
+            continue
+        title = _strip(hm.group(2))
+        if not title:
+            tm = re.search(r'<h2[^>]*class="[^"]*entry-title[^"]*"[^>]*>\s*<a[^>]+title="([^"]+)"', block)
+            title = _clean(tm.group(1)) if tm else ""
+        if not title:
+            continue
+        seen.add(url)
+        cover = None
+        cm = re.search(r'<img[^>]+(?:data-original|data-src|src)="([^"]+)"', block)
+        if cm and not cm.group(1).startswith("data:"):
+            cover = _abs(cm.group(1), base)
+        items.append({"title": title[:120], "url": url, "source": "sexacg", "cover": cover})
     return items
 
 
 def _sex_pages(url, limit=None):
-    m = re.search(r"voddetail-(\d+)", url)
+    m = re.search(r"/comic/(\d+)/?", url)
     if not m:
         raise ValueError("sexacg 链接无效")
     vid = m.group(1)
-    d = _get("https://www.sexacg.xyz/voddetail-%s/" % vid)
+    base = "https://www.sexacg.xyz"
+    d = _get(base + "/comic/%s/" % vid)
     if d.status_code != 200:
         raise ValueError("sexacg 访问失败(HTTP %d)" % d.status_code)
-    tm = re.search(r"<h2[^>]*>(.*?)</h2>", d.text, re.S)
+    tm = re.search(r"<h1[^>]*>(.*?)</h1>", d.text, re.S)
     if not tm:
         tm = re.search(r'<meta property="og:title" content="([^"]+)"', d.text)
     title = _strip(tm.group(1)) if tm else ""
-    eps = sorted(set(re.findall(r"/vodplay-%s-1-(\d+)/" % vid, d.text)), key=int)
-    if not eps:
-        eps = ["1"]
+    ch_nums = sorted(set(int(x) for x in re.findall(r"ym_chapter=(\d+)", d.text)))
+    if not ch_nums:
+        ch_nums = [1]
 
-    def fetch(ep):
-        try:
-            p = _get("https://www.sexacg.xyz/vodplay-%s-1-%s/" % (vid, ep))
-        except Exception:
-            return []
-        if p.status_code != 200:
-            return []
-        jm = re.search(r"imglist_string\s*=\s*'([^']*)'", p.text, re.S)
-        if not jm:
-            return []
-        # 兼容多种格式：纯数组、或带 "第1集$" 前缀与 "#" 结尾、或分集拼接
-        arrs = []
-        s = jm.group(1)
-        dec = json.JSONDecoder()
-        l = s.find("[")
-        while l != -1:
+    def fetch(num):
+        for _try in range(2):
             try:
-                obj, end = dec.raw_decode(s[l:])
+                p = _get(base + "/comic/%s/" % vid, params={"ym_chapter": num})
             except Exception:
-                break
-            if isinstance(obj, list):
-                arrs.extend(obj)
-            s = s[l + end :]
-            l = s.find("[")
-        out = []
-        for it in arrs:
-            u = it.get("url") or ""
-            if u.startswith("//"):
-                u = "https:" + u
-            if not u.startswith("http"):
                 continue
-            if "/themes/" in u:
+            if p.status_code != 200:
                 continue
-            if it.get("caption"):
-                continue
-            out.append(u)
-        return out
+            out = []
+            for im in re.finditer(r"<img[^>]+>", p.text, re.S | re.I):
+                tag = im.group(0)
+                sm = re.search(r'\bsrc="([^"]+)"', tag)
+                if not sm:
+                    continue
+                u = _abs(sm.group(1), base)
+                if re.search(r'alt="第\s*\d+\s*张"', tag) or "/manga-cover/" in u or "wnimg" in u:
+                    if u not in out:
+                        out.append(u)
+            if out:
+                return out
+            # 兜底：章节页正文区所有非图标图片
+            for sm in re.finditer(r'<img[^>]+src="(https?://[^"]+)"', p.text):
+                u = sm.group(1)
+                if any(x in u.lower() for x in ("logo", "avatar", "icon", "favicon")):
+                    continue
+                if u not in out:
+                    out.append(u)
+            if out:
+                return out
+        return []
 
-    images = _grab_chapters(eps, fetch, limit)
+    images = _grab_chapters(ch_nums, fetch, limit)
     if not images:
         raise ValueError("sexacg 未提取到图片地址")
+    if limit and limit > 0:
+        images = images[:limit]
     return {"title": title or vid, "images": images}
 
 
@@ -1014,100 +1060,68 @@ def _apc_pages(url, limit=None):
 
 # ============================== 8muses ==============================
 def _8mus_search_page(p, base, keyword):
+    """8muses 2026 Next.js 新版：/search?q=，结果卡片 <a class="grid-card" href="/g/{id}">"""
+    params = {"q": keyword}
     if p > 1:
+        params["page"] = p
+    r = _get("https://8muses.io/search", params=params)
+    if r.status_code != 200:
         return []
-    variants = [keyword]
-    if " " in keyword:
-        variants.append(keyword.replace(" ", ""))
-    elif not re.search(r"[_]", keyword):
-        variants.append(keyword)
-    albums = {}
-    for kw in variants:
-        r = _get("https://8muses.io/search?q=%s" % kw)
-        if r.status_code != 200:
-            continue
-        for m in re.finditer(r'<a class="c-tile[^"]*" href="(/picture/.+?)" title="([^"]*)"[^>]*>(.*?)</a>', r.text, re.S):
-            path, ttl, inner = m.group(1), m.group(2), m.group(3)
-            pm = re.match(r"(.+?)/(\d+)$", path)
-            if not pm:
-                continue
-            album = pm.group(1).replace("/picture/", "/album/", 1)
-            if album not in albums:
-                cm = re.search(r'data-src="([^"]+)"', inner)
-                albums[album] = {"title": ttl, "cover": cm.group(1) if cm else None}
     items = []
-    for album, info in albums.items():
-        name = album.rstrip("/").rsplit("/", 1)[-1]
-        name = re.sub(r"[_-]+", " ", name).strip()
-        items.append(
-            {
-                "title": (name or info["title"])[:120],
-                "url": "https://8muses.io" + album,
-                "source": "8muses",
-                "cover": "https://8muses.io" + info["cover"] if info["cover"] else None,
-            }
-        )
+    seen = set()
+    for m in re.finditer(r'<a class="grid-card" href="(/g/(\d+))">(.*?)</a>', r.text, re.S):
+        href, gid, inner = m.group(1), m.group(2), m.group(3)
+        if href in seen:
+            continue
+        tm = re.search(r'<strong[^>]*title="([^"]*)"', inner)
+        title = _clean(tm.group(1)) if tm else ""
+        if not title:
+            tm = re.search(r"<strong[^>]*>(.*?)</strong>", inner, re.S)
+            title = _clean(tm.group(1)) if tm else gid
+        cm = re.search(r'<img[^>]+src="([^"]+)"', inner)
+        cover = _abs(cm.group(1), "https://8muses.io") if cm else None
+        seen.add(href)
+        items.append({"title": title[:120], "url": "https://8muses.io" + href, "source": "8muses", "cover": cover})
     return items
 
 
-def _8mus_fetch_pic(pic):
-    try:
-        r = _get("https://8muses.io" + pic)
-    except Exception:
-        return None
-    m = re.search(r'src="(/img/data/full_[^"]+\.(?:jpg|jpeg|png|webp))"', r.text)
-    return m.group(1) if m else None
-
-
 def _8mus_pages(url, limit=None):
-    m = re.search(r"https?://8muses\.io(/album/.+)", url)
+    m = re.search(r"/g/(\d+)", url)
     if not m:
         raise ValueError("8muses 链接无效")
-    album_path = m.group(1).rstrip("/")
-    pics = []
-    seen = set()
-    page = 1
-    while page <= 30:
-        u = "https://8muses.io" + album_path + (("?page=%d" % page) if page > 1 else "")
-        try:
-            r = _get(u)
-        except Exception:
+    gid = m.group(1)
+    r = _get("https://8muses.io/g/%s" % gid)
+    if r.status_code != 200:
+        raise ValueError("8muses 访问失败(HTTP %d)" % r.status_code)
+    text = r.text
+    w = text.replace('\\"', '"')
+    title = ""
+    pages = 0
+    for mm in re.finditer(r'"id":"%s".*?\}' % re.escape(gid), w, re.S):
+        seg = mm.group(0)[:5000]
+        tm = re.search(r'"title":"((?:[^"\\]|\\.)*)"', seg)
+        pm = re.search(r'"pages":(\d+)', seg)
+        if tm:
+            try:
+                title = json.loads('"' + tm.group(1) + '"')
+            except Exception:
+                title = tm.group(1)
+        if pm:
+            pages = int(pm.group(1))
+        if title and pages:
             break
-        if r.status_code != 200:
-            break
-        cur = []
-        for pp in re.findall(r'href="(/picture/[^"]+)"', r.text):
-            if pp not in seen:
-                seen.add(pp)
-                cur.append(pp)
-        if not cur:
-            break
-        pics.extend(cur)
-        if ("?page=%d" % (page + 1)) not in r.text:
-            break
-        page += 1
-    if not pics:
+    if not title:
+        tm = re.search(r"<title>(.*?)</title>", text, re.S)
+        title = _strip(tm.group(1)) if tm else gid
+    if not pages:
+        nums = [int(x) for x in re.findall(r"/api/legacy-media/%s/(\d+)" % re.escape(gid), w)]
+        pages = max(nums) if nums else 0
+    if not pages:
         raise ValueError("8muses 未找到图片页面")
-    imgs = []
-    for i in range(0, len(pics), 8):
-        if limit and len(imgs) >= limit:
-            break
-        batch = pics[i : i + 8]
-        try:
-            with ThreadPoolExecutor(max_workers=8) as ex:
-                results = list(ex.map(_8mus_fetch_pic, batch))
-        except Exception:
-            results = []
-        for x in results:
-            if x:
-                imgs.append("https://8muses.io" + x)
-                if limit and len(imgs) >= limit:
-                    break
-    if not imgs:
-        raise ValueError("8muses 未提取到图片地址")
+    # 新版详情页全部页面都可从 /api/legacy-media/{id}/{n} 取原图
+    imgs = ["https://8muses.io/api/legacy-media/%s/%d" % (gid, i) for i in range(1, pages + 1)]
     if limit and limit > 0:
         imgs = imgs[:limit]
-    title = re.sub(r"[_-]+", " ", album_path.rsplit("/", 1)[-1]).strip()
     return {"title": title, "images": imgs}
 
 
@@ -1150,9 +1164,22 @@ def _ilc_pages(url, limit=None):
     if " | ILikeComix" in title:
         title = title.split(" | ILikeComix")[0].strip()
     title = re.split(r"\s*-\s*Porn\s*\w*\s*Comics?.*", title)[0].strip()
-    imgs = re.findall(r'data-pswp-src="(https://[^"]+\.(?:jpg|png|webp|gif))"', r.text)
+    imgs = re.findall(r'data-pswp-src="(https://[^"]+\.(?:jpg|jpeg|png|webp|gif))"', r.text, re.I)
     if not imgs:
-        imgs = re.findall(r'<img[^>]+src="(https://img\.ilikecomix\.com/comic/[^"]+\.(?:jpg|png|webp|gif))"', r.text)
+        # 2026 版图集页：大图链接在 <a href="https://ilikecomix.com/comic/....webp">
+        imgs = re.findall(
+            r'<a[^>]+href="(https://ilikecomix\.com/comic/[^"]+\.(?:jpg|jpeg|png|webp|gif))"',
+            r.text,
+            re.I,
+        )
+    if not imgs:
+        imgs = re.findall(
+            r'<img[^>]+src="(https://(?:img\.ilikecomix\.com|ilikecomix\.com)/comic/[^"]+\.(?:jpg|jpeg|png|webp|gif))"',
+            r.text,
+            re.I,
+        )
+        # 缩略图路径带 -240x360 后缀，去掉以取原图
+        imgs = [re.sub(r"-\d+x\d+(?=\.[a-z]+$)", "", u, flags=re.I) for u in imgs]
     imgs = list(dict.fromkeys(imgs))
     if not imgs:
         raise ValueError("ilikecomix 未提取到图片地址")

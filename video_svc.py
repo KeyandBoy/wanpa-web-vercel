@@ -1113,10 +1113,19 @@ def _parse_pornhub_cards(html):
 
 
 def _pornhub_degraded(html):
-    """Pornhub 按出口 IP 信誉降级时只回推荐页：卡片还是有，但 title 只剩 Pornhub、不含 ' Porn Videos'。"""
+    """Pornhub 按出口 IP 信誉降级时只回推荐页：title 只剩 Pornhub / Porn Videos 这类空壳。
+
+    正常搜索页标题会带搜索词或具体描述（如 "Free Sex Videos ..."、"Sex色情片"），
+    不能再用旧的固定 " Porn Videos" 子串判定，否则会把正常结果误判成降级页。
+    """
     if not html:
         return False
-    return not re.search(r"<title>[^<]*Porn\s*Videos", html, re.I)
+    m = re.search(r"<title[^>]*>(.*?)</title>", html, re.S | re.I)
+    title = re.sub(r"\s+", " ", (m.group(1) if m else "")).strip().lower()
+    title = re.sub(r"\s*[-|–—]\s*pornhub(?:\.com)?\s*$", "", title).strip()
+    if not title:
+        return True
+    return title in {"pornhub", "pornhub.com", "porn videos", "free porn videos", "home", "videos"}
 
 
 _PROXY_HINT = (
@@ -1204,25 +1213,25 @@ def search_pornhub(keyword, count):
     html = ""
     fetch_err = None
     try:
-        from curl_cffi import requests as creq
-
-        p = _adult_proxy()
-        kw_hdr = {"headers": _FETCH_HEADERS, "timeout": 25, "impersonate": "chrome131"}
-        if p:
-            kw_hdr["proxies"] = {"http": p, "https": p}
-        r = creq.get(url, **kw_hdr)
-        if getattr(r, "status_code", 200) == 200 and r.text:
+        # _fetch_proxied 会自动选路：本机/配置代理优先；Vercel 无代理但配了
+        # ADULT_RELAY 时走中转（本机 Clash 出口）；否则直连尝试。
+        r = _fetch_proxied(url, adult=True, force_curl=bool(_adult_proxy()))
+        if getattr(r, "status_code", 200) == 200 and getattr(r, "text", ""):
             html = r.text
             items = _parse_pornhub_cards(html)
-    except Exception:
-        items = []
-    if not items and not html:
+    except Exception as e:
+        fetch_err = e
+    if (not items or _pornhub_degraded(html)) and not _adult_proxy():
+        # 直连出口可能被降级；若有中转则上面已走中转，这里再兜底跑一次搜索通道
         try:
-            r = _fetch_proxied(url, adult=True)
-            html = r.text
-            items = _parse_pornhub_cards(html)
-        except Exception as e:
-            fetch_err = e
+            r = _fetch_proxied(url, adult=True, force_curl=True)
+            if getattr(r, "status_code", 200) == 200 and getattr(r, "text", ""):
+                html = r.text
+                items2 = _parse_pornhub_cards(html)
+                if items2 and not _pornhub_degraded(html):
+                    items = items2
+        except Exception:
+            pass
     if not items or _pornhub_degraded(html):
         # 站内页降级（卡片与关键词无关）或抓取失败 → 改走搜索通道拿真链接，不吐不相关结果
         serp = _serp_adult("pornhub", kw)
@@ -1233,6 +1242,8 @@ def search_pornhub(keyword, count):
                 "PornHub 对当前网络出口返回了降级推荐页（数据中心 IP 被源站降级），"
                 "备用搜索通道也没拿到结果。" + _PROXY_HINT
             )
+        elif fetch_err is not None:
+            raise ValueError(f"Pornhub 搜索失败: {fetch_err}") from fetch_err
     items = items[:count]
     if not items:
         if fetch_err is not None:
@@ -1259,6 +1270,18 @@ def _fetch_proxied(url, params=None, timeout=25, force_curl=False, adult=False):
     p = _adult_proxy() if adult else _proxy()
     proxies = {"http": p, "https": p} if p else None
     err = None
+    # Vercel 云端没有本机代理，但配置了 ADULT_RELAY 时，成人源优先走中转
+    # （中转端用本机 Clash 出口，能过 Pornhub/xHamster 的地区/风控限制）。
+    if adult and not p:
+        try:
+            from env_utils import env
+
+            if env("ADULT_RELAY"):
+                from main_engine import _relay_fetch
+
+                return _relay_fetch(url, params=params, timeout=timeout, headers=_FETCH_HEADERS)
+        except Exception as e:
+            err = e
     if not force_curl:
         try:
             r = requests.get(

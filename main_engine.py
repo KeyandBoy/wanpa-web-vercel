@@ -41,6 +41,11 @@ _ADULT_HOST_SUFFIXES = (
     "rokuhentai.com", "h-webtoon.com", "cartoon18.com", "xhentai888.xyz",
     "sexacg.xyz", "hentaiclap.com", "hentairun.com", "allporncomic.com",
     "8muses.io", "ilikecomix.com",
+    # 成人小说 / 视频源（走 ADULT_RELAY 中转时需命中成人域名判定）
+    "thothub.vip", "thothub.to", "xnxx.com", "xvideos.com",
+    "hongkongdollvideo.com", "aaanovel.com", "1000novel.com", "hhhbook.com",
+    "canovel.com", "h528.com", "69story.com", "bdsmcafe.com", "chyoa.com",
+    "alicesw.com", "xbookcn.net", "zfxdrshm.top",
 )
 
 
@@ -1196,7 +1201,7 @@ def search_pornhub_albums_page(keyword, page, per_page=20):
         title = re.sub(r"\s+", " ", title_m.group(1)).strip()[:100] if title_m else keyword
         for m in re.finditer(r'<img[^>]+(?:src|data-src|data-image)="(https?://(?:pix-fl|ei\.phncdn|ci\.phncdn)[^"]+)"', ar.text):
             u = m.group(1)
-            if u in seen or "/thumb" in u or "www-static" in u or "/images/" in u:
+            if u in seen or "/thumb" in u or "www-static" in u or "/images/" in u or "/pics/sites/" in u:
                 continue
             seen.add(u)
             items.append({"url": u, "title": title, "width": None, "height": None, "group": ap})
@@ -1491,52 +1496,65 @@ def search_meitulu_page(keyword, page, per_page=20):
 _xsnvshen_cache = {}
 
 
+_XSNVSHEN_BASE = "https://www.xsnvshen.com"
+
+
 def _xsnvshen_sess():
     s = requests.Session()
     s.headers.update({"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"})
     try:
-        s.get("https://www.xsnvshen.co/", timeout=15)
+        s.get(_XSNVSHEN_BASE + "/", timeout=15, proxies=_pick_proxies(_XSNVSHEN_BASE + "/"))
     except Exception:
         pass
     return s
 
 
 def search_xsnvshen_page(keyword, page, per_page=20):
-    """xsnvshen.co: 秀色女神，按关键词匹配图集并返回图集内所有大图（需 session cookie）"""
+    """xsnvshen.com: 秀色女神，按关键词匹配图集并返回图集内所有大图（需 session cookie）"""
     global _xsnvshen_cache
     if keyword not in _xsnvshen_cache:
         s = _xsnvshen_sess()
         album_ids = []
-        for list_url in ("https://www.xsnvshen.co/album/", "https://www.xsnvshen.co/album/hd/"):
+        titles = {}
+        for list_url in (_XSNVSHEN_BASE + "/album/", _XSNVSHEN_BASE + "/album/hd/"):
             try:
-                r = s.get(list_url, timeout=20)
+                r = s.get(list_url, timeout=20, proxies=_pick_proxies(list_url))
             except Exception as e:
                 raise ValueError(f"秀色女神访问失败: {e}") from e
-            # 站点整站挂了防沉迷拦截页（404 + <title>防沉迷提示</title>），此时按 0 结果报会让人误以为是关键词没命中
+            # 站点整站挂了防沉迷拦截页（404 + <title>防沉迷提示</title>）时明确提示
             if "防沉迷" in r.text[:3000]:
                 raise ValueError("秀色女神整站返回防沉迷提示页(404)，该源暂不可用")
             if r.status_code != 200:
                 raise ValueError(f"秀色女神列表页异常(HTTP {r.status_code})")
-            for m in re.finditer(
-                r'<a[^>]+href="(/album/\d+)"[^>]*(?:class="itemimg"|title="([^"]*)")',
-                r.text,
-                re.S,
-            ):
-                href = m.group(1)
-                title = m.group(2) or ""
+            for m in re.finditer(r'<a\b([^>]*\bhref="(/album/\d+)"[^>]*)>', r.text, re.S):
+                attrs, href = m.group(1), m.group(2)
+                tm = re.search(r'\btitle="([^"]*)"', attrs)
+                title = tm.group(1) if tm else ""
+                if not title:
+                    continue
                 if keyword in title or keyword.lower() in title.lower():
-                    album_ids.append(href)
+                    if href not in titles:
+                        titles[href] = title
+                        album_ids.append(href)
         album_ids = list(dict.fromkeys(album_ids))[:8]
         all_imgs = []
         for ap in album_ids:
+            album_url = _XSNVSHEN_BASE + ap
             try:
-                ar = s.get("https://www.xsnvshen.co" + ap, timeout=20)
+                ar = s.get(album_url, timeout=20, proxies=_pick_proxies(album_url))
             except Exception:
                 continue
             seen_local = set()
-            for mm in re.finditer(r"(?:data-original|src|data-src)=['\"]([^'\"]+img[^'\"]+)['\"]", ar.text):
+            for tag in re.finditer(r"<img\b[^>]*>", ar.text, re.I):
+                tag_s = tag.group(0)
+                mm = re.search(r"(?:data-original|data-src|src)=['\"]([^'\"]+)['\"]", tag_s, re.I)
+                if not mm:
+                    continue
                 u = mm.group(1)
-                if "/thumb_" in u or "logo" in u or "icon" in u:
+                low = u.lower()
+                if "/thumb_" in low or "logo" in low or "icon" in low or "/res." in low:
+                    continue
+                if not re.search(r"\.(?:jpg|jpeg|png|webp|gif)(?:\?|$)", low) and "/album/" not in low:
                     continue
                 if u.startswith("//"):
                     u = "https:" + u

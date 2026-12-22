@@ -1,8 +1,12 @@
 import base64
 import gzip
+import html as _html
 import re
+import secrets
 import sys
+import time
 import os
+from urllib.parse import urljoin
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -45,21 +49,39 @@ def _session():
 
 def _get(url, params=None, session=None, retries=2):
     last_err = None
+    p = _proxy()
     for attempt in range(retries):
         try:
             if session:
                 r = session.get(url, params=params, timeout=25)
             else:
-                proxies = None
-                p = _proxy()
-                if p:
-                    proxies = {"http": p, "https": p}
+                proxies = {"http": p, "https": p} if p else None
                 r = cr.get(url, params=params, timeout=25, proxies=proxies, impersonate="chrome")
             if r.status_code != 200:
                 raise ValueError(f"{url} 访问失败(HTTP {r.status_code})")
             return r
         except Exception as e:
             last_err = e
+            # Vercel 直连被源站拦截（403/Cloudflare 等）时走 ADULT_RELAY 中转
+            if not p:
+                try:
+                    from env_utils import env
+
+                    if env("ADULT_RELAY"):
+                        from main_engine import _relay_fetch
+
+                        return _relay_fetch(
+                            url,
+                            params=params,
+                            timeout=25,
+                            headers={
+                                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+                                "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8",
+                            },
+                            retries=1,
+                        )
+                except Exception as e2:
+                    last_err = e2
             if attempt < retries - 1:
                 import time
                 time.sleep(1)
@@ -630,55 +652,67 @@ def search_novel(keyword, source, page=1, per_page=20, count=None):
         return items, bool(items)
     if source == "alicesw":
         return _alicesw_search(keyword, page, per_page)
-    # xbookcn / 69story 搜索仅返回分类标签或需繁体词，直接提示
+    if source == "chyoa":
+        return _chyoa_search(keyword, page, per_page)
+    # xbookcn / 69story 站内搜索不可用，直接提示
     if source == "xbookcn":
         raise ValueError("中文成人文学(xbookcn)站内搜索只返回作品分类，无法按关键词直接检索文章；建议改用 AAA成人小说/3H淫书等支持关键词搜索的源")
     if source == "69story":
         raise ValueError("69成人小说搜索接口异常（站点反爬/需繁体关键词），建议改用 AAA成人小说/3H淫书等源")
-    base = SITES[source]["url"]
-    # 英文源：中文搜索词翻译成英文
-    search_kw = to_en(keyword) if not SITES[source]["zh"] else keyword
-    session = _session()
+    base = SITES[source]["url"].rstrip("/") + "/"
+    # WordPress 系站点（AAA/1000/3H/CA/风月/BDSMCafe）统一走 GET ?s=，
+    # 搜索结果正文链接带 rel="bookmark"，比原先 POST 后抓全页 <a> 干净得多。
+    search_kw = keyword if SITES[source]["zh"] else (to_en(keyword) or keyword)
+    params = {"s": search_kw}
+    if page and page > 1:
+        params["paged"] = page
     try:
-        r = _post(base, data={"s": search_kw})
+        r = _get(base, params=params)
     except Exception as e:
         raise ValueError(f"{SITES[source]['label']} 访问失败: {e}") from e
     items = []
     seen = set()
-    for m in re.finditer(r'<a[^>]+href="([^"]+)"[^>]*>(.*?)</a>', r.text, re.S):
-        href, inner = m.group(1), m.group(2)
-        title = re.sub(r"<[^>]+>", "", inner).strip()
-        if len(title) < 4 or re.search(r"(login|register|feed|favicon|\.css|\.js)", href, re.I):
+    base_host = base.split("//", 1)[1].split("/", 1)[0].lower()
+    text = r.text if hasattr(r, "text") else ""
+    for m in re.finditer(r'<a\b([^>]*)>(.*?)</a>', text, re.S | re.I):
+        attrs, inner = m.group(1), m.group(2)
+        if not re.search(r'\brel\s*=\s*["\']bookmark["\']', attrs, re.I):
             continue
-        if href.startswith("/"):
-            url = base + href
-        elif href.startswith("http") and base in href:
-            url = href
-        else:
+        hm = re.search(r'\bhref\s*=\s*["\']([^"\']+)["\']', attrs, re.I)
+        if not hm:
             continue
-        path = url[len(base):]
-        if path in ("", "/", "/page/") or re.match(r"^/(category|tag|author|feed)/", path):
+        href = _html.unescape(hm.group(1)).strip()
+        title = _html.unescape(re.sub(r"\s+", " ", re.sub(r"<[^>]+>", "", inner)).strip())
+        if len(title) < 2:
+            continue
+        url = urljoin(base, href)
+        if base_host not in url.lower():
+            continue
+        low = url.lower()
+        if any(x in low for x in ("/category/", "/tag/", "/author/", "/feed", "?s=", "/wp-json/")):
             continue
         if url in seen:
             continue
         seen.add(url)
         items.append({"title": title[:120], "url": url, "source": source})
-        if len(items) >= per_page:
+        if len(items) >= per_page * 3:
             break
     if not items:
         raise ValueError(f"{SITES[source]['label']} 没有搜索到结果")
     # 标题统一为简体中文；英文源再额外翻译
     if not SITES[source]["zh"]:
         for it in items:
-            t = _t2s(to_zh(it["title"]))
-            if t != it["title"]:
-                it["title_en"] = it["title"]
-                it["title"] = t
+            try:
+                t = _t2s(to_zh(it["title"]))
+                if t and t != it["title"]:
+                    it["title_en"] = it["title"]
+                    it["title"] = t
+            except Exception:
+                pass
     else:
         for it in items:
             it["title"] = _t2s(it["title"])
-    start = max(page - 1, 0) * per_page
-    return items[start : start + per_page], bool(items)
+    return items[:per_page], len(items) > per_page
 
 
 def _biquga_session():
@@ -790,11 +824,132 @@ def get_novel_chapters(url):
     """公共入口：任意小说目录页 -> 全部章节 [{title, url}]（按 host 分发）"""
     if not url or not str(url).strip():
         raise ValueError("url 不能为空")
-    return biquga_chapters(str(url).strip())
+    url = str(url).strip()
+    # 单页正文源（WordPress 系 / CHYOA）：整篇即一章，返回单章入口避免 500
+    if any(h in url.lower() for h in (
+        "aaanovel.com", "1000novel.com", "hhhbook.com", "canovel.com",
+        "h528.com", "bdsmcafe.com", "chyoa.com",
+    )):
+        return [{"title": "正文", "url": url}]
+    return biquga_chapters(url)
+
+
+def _alice_fnv(s):
+    """爱丽丝书屋 2026 阅读票据签名用 FNV-1a 32bit。"""
+    h = 0x811C9DC5
+    for ch in s:
+        h ^= ord(ch) & 0xFF
+        h = (h * 0x1000193) & 0xFFFFFFFF
+    return h
+
+
+def _alice_hex(n, width):
+    return format(n & 0xFFFFFFFF, "x").rjust(width, "0")
+
+
+def _alice_rc4_warm(data, key):
+    """与站点 JS 相同的 RC4：KSA 后额外丢弃 256 个字节，且 j 不重置。"""
+    k = key.encode("utf-8")
+    S = list(range(256))
+    j = 0
+    for i in range(256):
+        j = (j + S[i] + k[i % len(k)]) & 255
+        S[i], S[j] = S[j], S[i]
+    i = 0
+    j = 0
+    for _ in range(256):
+        i = (i + 1) & 255
+        j = (j + S[i]) & 255
+        S[i], S[j] = S[j], S[i]
+    i = 0
+    out = bytearray()
+    for b in data:
+        i = (i + 1) & 255
+        j = (j + S[i]) & 255
+        S[i], S[j] = S[j], S[i]
+        out.append(b ^ S[(S[i] + S[j]) & 255])
+    return bytes(out)
+
+
+def _alice_reader_content(chapter_id):
+    """新版爱丽丝书屋 /read/{id}：先 POST 申请 reader ticket，再 GET /api/v1/chapters/{id}。"""
+    client = "web-reader-1"
+    proxies = None
+    p = _proxy()
+    if p:
+        proxies = {"http": p, "https": p}
+    sess = cr.Session(impersonate="chrome", proxies=proxies)
+    sess.headers.update({
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        "Referer": "https://www.alicesw.com/read/%s" % chapter_id,
+        "Accept": "application/json",
+    })
+    try:
+        sess.get("https://www.alicesw.com/read/%s" % chapter_id, timeout=25)
+    except Exception:
+        pass
+    token = None
+    for _try in range(2):
+        ts = int(time.time())
+        nonce = secrets.token_hex(8)
+        a = _alice_fnv("nb-rtk-v1:%s:%s:%s" % (client, ts, nonce))
+        o = _alice_fnv("nb-rtk-v1#:%s:%s:%s:%x" % (nonce, ts, client, a))
+        sig = _alice_hex(a, 8) + _alice_hex(o, 8)
+        try:
+            rt = sess.post(
+                "https://www.alicesw.com/api/v1/reader/ticket",
+                json={"ts": ts, "nonce": nonce, "sig": sig},
+                headers={"X-Reader-Client": client},
+                timeout=25,
+            )
+            data = rt.json()
+            token = ((data.get("data") or {}).get("token")) or data.get("token")
+        except Exception:
+            token = None
+        if token:
+            break
+    if not token:
+        return None
+    try:
+        r = sess.get(
+            "https://www.alicesw.com/api/v1/chapters/%s" % chapter_id,
+            headers={"X-Reader-Token": token, "X-Reader-Shield": "1"},
+            timeout=25,
+        )
+        data = r.json()
+    except Exception:
+        return None
+    d = data.get("data") if isinstance(data, dict) else None
+    if not isinstance(d, dict) or not d.get("can_read"):
+        return None
+    content = d.get("content") or ""
+    enc = d.get("content_encoded")
+    if not content and enc and d.get("content_nonce"):
+        try:
+            raw = base64.b64decode(enc)
+            key = "nb-rs-v1:%s:%s" % (d.get("content_nonce"), token)
+            content = _alice_rc4_warm(raw, key).decode("utf-8", "replace")
+        except Exception:
+            content = ""
+    if not content:
+        return None
+    text = re.sub(r"<(?:p|div|br|h[1-6]|li)[^>]*>", "\n", content, flags=re.I)
+    text = re.sub(r"</(?:p|div|h[1-6]|li)>", "\n", text, flags=re.I)
+    text = re.sub(r"<[^>]+>", " ", text)
+    text = _html.unescape(text)
+    text = re.sub(r"[ \t]+", " ", text)
+    text = re.sub(r"\n\s*\n+", "\n", text).strip()
+    return text or None
 
 
 def _alicesw_text(url):
-    """爱丽丝书屋：正文从 .read-content 容器提取"""
+    """爱丽丝书屋：新版 /read/{id} 走 reader ticket API；旧版回退 .read-content。"""
+    m = re.search(r"/read/(\d+)", url or "")
+    if m:
+        text = _alice_reader_content(m.group(1))
+        if text and len(text) > 50:
+            return text
+        return None
     for _ in range(3):
         try:
             r = _get(url)
@@ -804,9 +959,6 @@ def _alicesw_text(url):
             continue
         m = re.search(r'<div[^>]*class="[^"]*read-content[^"]*"[^>]*>(.*?)</div>', r.text, re.S)
         if not m:
-            txt = _extract_text(r.text)
-            if txt and len(txt) > 100:
-                return txt
             continue
         txt = m.group(1)
         txt = re.sub(r"<(?:p|div|br|h[1-6]|li)[^>]*>", "\n", txt, flags=re.I)
@@ -820,7 +972,9 @@ def _alicesw_text(url):
 
 
 def _alicesw_chapters_url(url):
-    """详情页 -> 章节列表（与 biquga_chapters 同签名）"""
+    """详情页 -> 章节列表（与 biquga_chapters 同签名，适配 2026 新版 /books/<id>）"""
+    if "/read/" in url:
+        return [{"title": "正文", "url": url}]
     if "/other/chapters/" in url:
         try:
             rc = _get(url)
@@ -847,7 +1001,26 @@ def _alicesw_chapters_url(url):
         raise ValueError(f"目录获取失败: {e}") from e
     if r.status_code != 200:
         raise ValueError(f"目录获取失败(HTTP {r.status_code})")
-    cm = re.search(r'href="(/other/chapters/id/\d+\.html)"', r.text)
+    text = r.text
+    chapters = []
+    seen = set()
+    # 新版书籍页章节链接：<a class="ChapterList_row..." href="/read/73884679">
+    # 标题在内部 ChapterList_title span 中。
+    for m in re.finditer(r'<a\b([^>]*\bhref="/read/(\d+)"[^>]*)>(.*?)</a>', text, re.S):
+        attrs, cid, inner = m.group(1), m.group(2), m.group(3)
+        tm = re.search(r'class="[^"]*ChapterList_title[^"]*"[^>]*>(.*?)</span>', inner, re.S)
+        title = _html.unescape(re.sub(r"\s+", " ", re.sub(r"<[^>]+>", "", tm.group(1))).strip()) if tm else ""
+        # 书页顶部“开始阅读/继续阅读”等入口不带章节标题，跳过避免生成“第<id>章”
+        if not title:
+            continue
+        u = "https://www.alicesw.com/read/%s" % cid
+        if u in seen:
+            continue
+        seen.add(u)
+        chapters.append({"title": _t2s(title)[:120], "url": u})
+    if chapters:
+        return chapters
+    cm = re.search(r'href="(/other/chapters/id/\d+\.html)"', text)
     if not cm:
         return []
     return _alicesw_chapters_url("https://alicesw.com" + cm.group(1))
@@ -855,28 +1028,83 @@ def _alicesw_chapters_url(url):
 
 def _alicesw_search(keyword, page=1, per_page=20):
     try:
-        r = _get("https://alicesw.com/search", {"q": keyword})
+        # 新版站搜索参数是 q（不是 keyword）；keyword= 会落回全站推荐列表
+        r = _get("https://www.alicesw.com/search", {"q": keyword, "page": page})
     except Exception as e:
         raise ValueError(f"爱丽丝书屋 访问失败: {e}") from e
     if r.status_code != 200:
         raise ValueError(f"爱丽丝书屋 访问失败(HTTP {r.status_code})")
     items = []
     seen = set()
-    for m in re.finditer(r'<a[^>]+href="(/novel/\d+\.html)"[^>]*>(.*?)</a>', r.text, re.S):
-        href, inner = m.group(1), m.group(2)
-        title = re.sub(r"<[^>]+>", "", inner).strip()
-        title = re.sub(r"^\d+[\.、]\s*", "", title)
-        if len(title) < 2:
+    for m in re.finditer(r'<article class="book-feature">(.*?)</article>', r.text, re.S):
+        block = m.group(1)
+        hm = re.search(r'href="(/books/(\d+))"', block)
+        if not hm:
             continue
-        url = "https://alicesw.com" + href
+        tm = re.search(r'<h3[^>]*class="[^"]*book-title[^"]*"[^>]*>(.*?)</h3>', block, re.S)
+        title = _html.unescape(re.sub(r"\s+", " ", re.sub(r"<[^>]+>", "", tm.group(1))).strip()) if tm else ""
+        if len(title) < 1:
+            continue
+        url = urljoin("https://www.alicesw.com/", hm.group(1))
         if url in seen:
             continue
         seen.add(url)
         items.append({"title": _t2s(title)[:120], "url": url, "source": "alicesw"})
     if not items:
         raise ValueError("爱丽丝书屋 没有搜索到结果")
-    start = max(page - 1, 0) * per_page
-    return items[start : start + per_page], bool(items)
+    return items[:per_page], len(items) > per_page
+
+
+def _chyoa_search(keyword, page=1, per_page=20):
+    try:
+        r = _get("https://chyoa.com/search", {"q": keyword, "type": "story", "page": page})
+    except Exception as e:
+        raise ValueError(f"CHYOA 访问失败: {e}") from e
+    if r.status_code != 200:
+        raise ValueError(f"CHYOA 访问失败(HTTP {r.status_code})")
+    items = []
+    seen = set()
+    for art in re.finditer(r'<article class="[^"]*redesign-search-story[^"]*".*?</article>', r.text, re.S):
+        block = art.group(0)
+        hm = re.search(r'href="(https://chyoa\.com/story/[^"]+)"', block)
+        tm = re.search(r'<h3[^>]*class="[^"]*redesign-search-story__title[^"]*"[^>]*>.*?<a[^>]*>(.*?)</a>', block, re.S)
+        title = _html.unescape(re.sub(r"\s+", " ", re.sub(r"<[^>]+>", "", tm.group(1))).strip()) if tm else ""
+        if not hm or len(title) < 1:
+            continue
+        url = hm.group(1)
+        if url in seen:
+            continue
+        seen.add(url)
+        items.append({"title": _t2s(to_zh(title))[:120] if not re.search(r"[\u4e00-\u9fff]", title) else _t2s(title)[:120],
+                      "title_en": title[:120], "url": url, "source": "chyoa"})
+    if not items:
+        raise ValueError("CHYOA 没有搜索到结果")
+    return items[:per_page], len(items) > per_page
+
+
+def _chyoa_text(url):
+    """CHYOA 新版：正文在 <div class="rd-story-prose chapter-content"> 内。"""
+    try:
+        r = _get(url)
+    except Exception:
+        return None
+    m = re.search(
+        r'<div[^>]*class="[^"]*chapter-content[^"]*"[^>]*>(.*?)</div>\s*<div',
+        r.text,
+        re.S | re.I,
+    )
+    if not m:
+        m = re.search(r'<div[^>]*class="[^"]*chapter-content[^"]*"[^>]*>(.*?)</div>', r.text, re.S | re.I)
+    if not m:
+        return None
+    txt = m.group(1)
+    txt = re.sub(r"<(?:p|div|br|h[1-6]|li)[^>]*>", "\n", txt, flags=re.I)
+    txt = re.sub(r"</(?:p|div|h[1-6]|li)>", "\n", txt, flags=re.I)
+    txt = re.sub(r"<[^>]+>", " ", txt)
+    txt = _html.unescape(txt)
+    txt = re.sub(r"[ \t]+", " ", txt)
+    txt = re.sub(r"\n\s*\n+", "\n", txt).strip()
+    return txt if len(txt) > 50 else None
 
 
 def get_novel_content(url, translate=False):
@@ -926,6 +1154,14 @@ def get_novel_content(url, translate=False):
         if translate:
             text = translate_to_zh(text)
         return _t2s(text)
+    if "chyoa.com" in url:
+        text = _chyoa_text(url)
+        if not text:
+            raise ValueError("未提取到正文内容")
+        text = _clean_text(text)
+        if not text:
+            raise ValueError("正文内容为空")
+        return text
     text = None
     for attempt in range(3):
         try:

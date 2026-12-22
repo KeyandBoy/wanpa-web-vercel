@@ -22,7 +22,7 @@ CREDS = json.load(open(os.path.join(BASE, "creds.json"), encoding="utf-8"))
 LISTEN = ("127.0.0.1", 18082)
 UPSTREAM = ("127.0.0.1", 7897)
 ALLOW = (
-    "pornhub.com", "phncdn.com", "pornpics.com", "photos18.com",
+    "pornhub.com", "phncdn.com", "pornpics.com", "photos18.com", "sex.com",
     "asiantolick.com", "knit.bid", "foamgirl.net", "xiurenai.com", "afxfl.com",
     "meitulu.me", "xsnvshen.com", "xsnvshen.co", "anime-pictures.net",
     "pixiv.net", "pximg.net", "qvujkzrd.cc", "hhe62.com", "xhamster.com",
@@ -30,6 +30,12 @@ ALLOW = (
     "rokuhentai.com", "h-webtoon.com", "cartoon18.com", "xhentai888.xyz",
     "sexacg.xyz", "hentaiclap.com", "hentairun.com", "allporncomic.com",
     "8muses.io", "ilikecomix.com",
+    # 成人视频
+    "thothub.vip", "thothub.to", "xnxx.com", "xvideos.com", "hongkongdollvideo.com",
+    # 成人小说
+    "aaanovel.com", "1000novel.com", "hhhbook.com", "canovel.com", "h528.com",
+    "69story.com", "bdsmcafe.com", "chyoa.com", "alicesw.com", "xbookcn.net",
+    "zfxdrshm.top",
 )
 LOG = os.path.join(BASE, "relay.log")
 _lock = threading.Lock()
@@ -217,14 +223,18 @@ class ProxyHandler(BaseHTTPRequestHandler):
         try:
             import requests as rq
 
-            r = rq.get(
-                target,
+            kw = dict(
                 headers=fwd,
                 timeout=(10, 35),
                 allow_redirects=True,
                 proxies={"http": "http://127.0.0.1:7897", "https": "http://127.0.0.1:7897"},
                 stream=True,
             )
+            try:
+                r = rq.get(target, **kw)
+            except rq.exceptions.SSLError:
+                # 个别源站证书链不完整（如 asiantolick），中转取回时放宽校验重试
+                r = rq.get(target, verify=False, **kw)
             ctype = r.headers.get("Content-Type", "application/octet-stream")
             body = bytearray()
             over = False

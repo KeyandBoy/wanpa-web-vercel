@@ -38,15 +38,40 @@ def _fetch(url, timeout=20):
     headers = {"User-Agent": _UA}
     from urllib.parse import urljoin, urlparse, urlunparse
 
+    # Vercel 无本机代理但配了 ADULT_RELAY 时优先走中转；中转端会跟随最多 5 次跳转，
+    # 但源站 301 的坏端口已在 relay/页面 URL 侧尽量规避，这里仍只做普通 GET。
+    relay_r = None
+    if not proxies:
+        try:
+            from env_utils import env
+
+            if env("ADULT_RELAY"):
+                from main_engine import _relay_fetch
+
+                relay_r = _relay_fetch(url, timeout=timeout, headers=headers, retries=2)
+        except Exception:
+            relay_r = None
+    if relay_r is not None:
+        return relay_r
+
     cur = url
     for _ in range(6):
-        r = requests.get(
-            cur,
-            headers=headers,
-            timeout=timeout,
-            proxies=proxies,
-            allow_redirects=False,
-        )
+        r = None
+        last_err = None
+        for _try in range(2):
+            try:
+                r = requests.get(
+                    cur,
+                    headers=headers,
+                    timeout=timeout,
+                    proxies=proxies,
+                    allow_redirects=False,
+                )
+                break
+            except Exception as e:
+                last_err = e
+        if r is None:
+            raise last_err
         if r.status_code not in (301, 302, 303, 307, 308):
             break
         loc = (r.headers.get("Location") or "").strip()

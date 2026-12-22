@@ -45,7 +45,16 @@ _known_hosts = {}
 _post_re = re.compile(r'id="post-card-(\d+)"')
 _archive_re = re.compile(r'href="(/archives/(\d+)/)"')
 _title_re = re.compile(r"<h2[^>]*class=\"post-card[^\"]*\"[^>]*>(.*?)</h2>", re.S)
-_img_re = re.compile(r'data-xkrkllgl="([^"]+)"')
+# 2026 新主题把懒加载图片属性改成了 z-image-loader-url / x-image-loader-url 等
+# （前缀会轮换），旧主题是 data-xkrkllgl；正文图统一在 post-content 容器内。
+_img_re = re.compile(
+    r'<(?:img|div)\b[^>]*\b(?:data-xkrkllgl|z-image-loader-url|x-image-loader-url|y-image-loader-url|data-src|data-original)="([^"]+)"',
+    re.I,
+)
+_article_body_re = re.compile(
+    r'<div[^>]*class="[^"]*post-content[^"]*"[^>]*itemprop="articleBody"[^>]*>(.*?)</div>\s*(?:<div|<span|<p|<section)',
+    re.S | re.I,
+)
 _cfg_re = re.compile(r"data-config='([^']*)'")
 _cover_re = re.compile(r"loadBannerDirect\('([^']+)'")
 _page_title_re = re.compile(r"<title>(.*?)</title>", re.S)
@@ -362,7 +371,16 @@ def search_posts(keyword, page=1, timeout=25):
         page = 1
     seg = quote(kw[:40], safe="")
     path = "search/%s/" % seg if page <= 1 else "search/%s/%d/" % (seg, page)
-    html = _text(_abs(path), timeout=timeout, headers={"Referer": resolve_base()})
+    try:
+        html = _text(_abs(path), timeout=timeout, headers={"Referer": resolve_base()})
+    except Exception:
+        # 域名镜像偶发跳到假站（如 cg51.com 返回 404）；清缓存强制重探一次
+        try:
+            resolve_base(force=True)
+            html = _text(_abs(path), timeout=timeout, headers={"Referer": resolve_base()})
+        except Exception:
+            resolve_base(force=True)
+            raise
     posts = _parse_cards(html)
     for p in posts:
         _remember(p["url"])
@@ -386,6 +404,8 @@ def post_images(url, timeout=25):
     html = _text(url, timeout=timeout, headers={"Referer": resolve_base()})
     title = _post_title(html, url)
     out, seen = [], set()
+    # 全页扫描并靠属性名 + 广告路径过滤：新主题正文图用 z-image-loader-url
+    # （uploads 路径），广告位用 x-image-loader-url（upload-images/.../common/ 路径）。
     for m in _img_re.finditer(html):
         u = m.group(1).replace("&amp;", "&").strip()
         if not u:
@@ -395,6 +415,14 @@ def post_images(url, timeout=25):
         elif u.startswith("/"):
             u = _abs(u)
         elif not u.startswith(("http://", "https://")):
+            continue
+        low = u.lower()
+        # 过滤主题静态资源和广告图（/common/ 广告位、默认占位图）
+        if "/usr/themes/" in low or "/static/" in low:
+            continue
+        if "/upload-images/" in low or "/common/" in low or "/default/other/" in low:
+            continue
+        if low.endswith((".css", ".js", ".svg")):
             continue
         if u in seen:
             continue
