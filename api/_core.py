@@ -33,6 +33,7 @@ from main_engine import (
     search_pornpics_page,
     search_pxhere_page,
     search_so360_page,
+    search_sexcom_page,
     search_sogou_page,
     search_tuchong_page,
     search_twitter_page,
@@ -73,7 +74,7 @@ def _get_bing_session():
 def api_search(keyword, source, page, count=20):
     source = source.lower()
     EN_SOURCES = {
-        "pornhub", "pornhub-albums", "pornpics", "asiantolick",
+        "pornhub", "pornhub-albums", "pornpics", "asiantolick", "sexcom",
         "foamgirl", "openverse", "wikimedia", "wallhaven", "wallhere", "yande",
         "pxhere", "pixabay", "unsplash", "giphy", "anime-pictures", "pixiv",
         "pexels",
@@ -125,6 +126,9 @@ def api_search(keyword, source, page, count=20):
         has_more = bool(items)
     elif source == "pornpics":
         items = search_pornpics_page(keyword, max(page - 1, 0))
+        has_more = bool(items)
+    elif source == "sexcom":
+        items = search_sexcom_page(keyword, max(page - 1, 0))
         has_more = bool(items)
     elif source == "photos18":
         items = search_photos18_page(keyword, max(page - 1, 0))

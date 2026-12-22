@@ -84,7 +84,7 @@ def is_plus_source(source):
     """哪些图片/小说源属于 Plus 专属（成人/海外/需要激活）"""
     plus = {
         "hhe62", "foamgirl", "pixiv", "anime-pictures", "meitulu", "xsnvshen",
-        "pornpics", "photos18", "asiantolick", "pornhub", "pornhub-albums", "xxknit",
+        "pornpics", "photos18", "asiantolick", "pornhub", "pornhub-albums", "xxknit", "sexcom",
         "aaanovel", "1000novel", "xbookcn", "hhhbook", "canovel", "h528", "69story", "alicesw",
         "bdsmcafe", "chyoa",
         # 图片源（S1）：51吃瓜是成人写真图站

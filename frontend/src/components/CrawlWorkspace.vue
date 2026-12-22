@@ -38,6 +38,8 @@ const form = reactive({
   minHeight: 0,
   workers: 4,
   noWatermark: false,
+  qualityGate: true,
+  allowRandom: false,
   layers: []
 })
 
@@ -505,6 +507,8 @@ async function start() {
       minWidth: form.minWidth,
       minHeight: form.minHeight,
       noWatermark: form.noWatermark,
+      qualityGate: form.qualityGate,
+      allowRandom: form.allowRandom,
       workers: form.workers,
       customUrls: form.customUrls,
       layers: form.layers,
@@ -1594,6 +1598,14 @@ onBeforeUnmount(() => {
           <el-form-item label="过滤">
             <el-switch v-model="form.noWatermark" />
             <span class="hint">关闭疑似水印 URL 过滤</span>
+          </el-form-item>
+          <el-form-item label="质量门">
+            <el-switch v-model="form.qualityGate" />
+            <span class="hint">剔除过小、极端比例、模糊和近似重复图片（默认开）</span>
+          </el-form-item>
+          <el-form-item label="随机源">
+            <el-switch v-model="form.allowRandom" />
+            <span class="hint">默认跳过与关键词无关的随机图片源</span>
           </el-form-item>
         </el-form>
 

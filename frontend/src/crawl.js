@@ -64,6 +64,62 @@ async function md5Hex(blob) {
   return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, '0')).join('')
 }
 
+async function inspectQuality(blob, seenPHash) {
+  const bitmap = await createImageBitmap(blob)
+  try {
+    const { width, height } = bitmap
+    if (!width || !height || Math.max(width / height, height / width) > 6) {
+      return { ok: false, reason: '尺寸比例异常' }
+    }
+    if (Math.min(width, height) < 100) return { ok: false, reason: '图片尺寸过小' }
+    const canvas = document.createElement('canvas')
+    canvas.width = 40
+    canvas.height = 40
+    const ctx = canvas.getContext('2d', { willReadFrequently: true })
+    ctx.drawImage(bitmap, 0, 0, 40, 40)
+    const pixels = ctx.getImageData(0, 0, 40, 40).data
+    const gray = new Float32Array(1600)
+    for (let i = 0; i < gray.length; i++) {
+      const p = i * 4
+      gray[i] = 0.299 * pixels[p] + 0.587 * pixels[p + 1] + 0.114 * pixels[p + 2]
+    }
+    let sharp = 0
+    let n = 0
+    for (let y = 1; y < 39; y++) {
+      for (let x = 1; x < 39; x++) {
+        const i = y * 40 + x
+        const lap = 4 * gray[i] - gray[i - 1] - gray[i + 1] - gray[i - 40] - gray[i + 40]
+        sharp += lap * lap
+        n++
+      }
+    }
+    if (sharp / n < 14) return { ok: false, reason: '画面疑似模糊' }
+    const samples = []
+    for (let gy = 0; gy < 8; gy++) {
+      for (let gx = 0; gx < 9; gx++) {
+        let sum = 0
+        for (let y = gy * 5; y < gy * 5 + 5; y++) {
+          for (let x = gx * 4; x < gx * 4 + 4; x++) sum += gray[y * 40 + x]
+        }
+        samples.push(sum / 20)
+      }
+    }
+    let hash = ''
+    for (let y = 0; y < 8; y++) {
+      for (let x = 0; x < 8; x++) hash += samples[y * 9 + x] > samples[y * 9 + x + 1] ? '1' : '0'
+    }
+    for (const prev of seenPHash) {
+      let distance = 0
+      for (let i = 0; i < hash.length; i++) if (hash[i] !== prev[i]) distance++
+      if (distance <= 5) return { ok: false, reason: '与已保存图片近似重复' }
+    }
+    seenPHash.push(hash)
+    return { ok: true, width, height }
+  } finally {
+    bitmap.close()
+  }
+}
+
 function extFromType(type) {
   const t = (type || '').split('/')[1] || ''
   if (['png', 'gif', 'webp'].includes(t)) return t
@@ -215,6 +271,8 @@ export async function runCrawl({
   minHeight = 0,
   noWatermark = false,
   workers = 4,
+  qualityGate = true,
+  allowRandom = false,
   customUrls = '',
   layers = [],
   sink,
@@ -229,11 +287,18 @@ export async function runCrawl({
   let failed = 0
   let skipped = 0
   const seenHashes = new Set()
+  const seenPHashes = []
   const emit = () =>
     onProgress?.({ downloaded, dup, failed, skipped, total: count * sources.length, images: meta.length })
 
   for (const source of sources) {
     if (signal?.aborted) break
+    if (!allowRandom && ['dogceo', 'catapi', 'bingwp', 'bingbg', 'picsum'].includes(source)) {
+      onLog?.(`${source}: 随机图源与关键词无关，已跳过（可开启「随机源」）`)
+      skipped += 1
+      emit()
+      continue
+    }
     onLog?.(`数据源: ${source}`)
     let items = []
     try {
@@ -270,6 +335,18 @@ export async function runCrawl({
           signal,
           onLog
         )
+      }
+      if (items.length && source !== 'custom') {
+        try {
+          const beforeRank = items.length
+          const ranked = await api.imageRank({ keyword, items }, signal)
+          if (Array.isArray(ranked.items)) items = ranked.items
+          if (items.length !== beforeRank) {
+            onLog?.(`${source}: 相关性排序/URL 去重 ${beforeRank} → ${items.length} 条`)
+          }
+        } catch (e) {
+          onLog?.(`${source}: 排序跳过（${e.message}）`)
+        }
       }
       if (layers.length) {
         const before = items.length
@@ -313,6 +390,19 @@ export async function runCrawl({
       try {
         const blob = await fetchImage(item.url, signal)
         if (signal?.aborted) return
+        if (qualityGate) {
+          try {
+            const q = await inspectQuality(blob, seenPHashes)
+            if (!q.ok) {
+              onLog?.(`${source}: 质量门剔除（${q.reason}）`)
+              return
+            }
+            item.width = q.width
+            item.height = q.height
+          } catch {
+            // 图片格式/浏览器解码异常时不阻断下载。
+          }
+        }
         const digest = await md5Hex(blob)
         if (seenHashes.has(digest)) {
           dup += 1

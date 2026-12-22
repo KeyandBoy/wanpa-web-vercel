@@ -33,7 +33,7 @@ IMAGE_EXTS = (".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp")
 
 # 成人源域名（图片搜索/图床下载）：这些域名优先走 ADULT_PROXY，未配回落 PROXY。
 _ADULT_HOST_SUFFIXES = (
-    "pornhub.com", "phncdn.com", "pornpics.com", "photos18.com",
+    "pornhub.com", "phncdn.com", "pornpics.com", "photos18.com", "sex.com",
     "asiantolick.com", "knit.bid", "foamgirl.net", "xiurenai.com", "afxfl.com",
     "meitulu.me", "xsnvshen.com", "xsnvshen.co", "anime-pictures.net",
     "pixiv.net", "pximg.net", "qvujkzrd.cc", "hhe62.com", "xhamster.com",
@@ -272,11 +272,62 @@ def search_bing_page(keyword, page, per_page=35, session=None, extra=None):
             items.append(
                 {
                     "url": img,
-                    "title": a.get("t", "") or keyword,
+                    "thumb": data.get("turl") or "",
+                    # Bing 的真实标题通常在 m JSON 的 t 中，<a t> 经常为空。
+                    "title": data.get("t") or a.get("t", "") or keyword,
+                    "desc": data.get("desc") or "",
+                    "sourceUrl": data.get("purl") or "",
                     "width": data.get("mw"),
                     "height": data.get("mh"),
                 }
             )
+    return items
+
+
+def search_sexcom_page(keyword, page, per_page=20):
+    """Sex.com 成人图片搜索，返回图片候选。"""
+    try:
+        from curl_cffi import requests as cr
+    except Exception:
+        r = http_get(
+            "https://www.sex.com/search/pictures",
+            params={"query": keyword, "page": page},
+            timeout=25,
+        )
+        text = r.text
+    else:
+        url = "https://www.sex.com/search/pictures"
+        proxies = _pick_proxies(url)
+        r = cr.get(
+            url,
+            params={"query": keyword, "page": page},
+            impersonate="chrome",
+            timeout=25,
+            proxies=proxies,
+            headers={"Referer": "https://www.sex.com/"},
+        )
+        if r.status_code != 200:
+            raise ValueError(f"Sex.com 返回 {r.status_code}")
+        text = r.text
+    items, seen = [], set()
+    soup = BeautifulSoup(text, "html.parser")
+    for img in soup.select("img"):
+        image_url = img.get("data-src") or img.get("src") or ""
+        if not image_url.startswith(("http://", "https://")) or image_url in seen:
+            continue
+        seen.add(image_url)
+        link = img.find_parent("a")
+        href = (link.get("href") or "") if link else ""
+        items.append({
+            "url": image_url,
+            "thumb": image_url,
+            "title": img.get("alt") or keyword,
+            "sourceUrl": urljoin("https://www.sex.com/", href) if href else "",
+            "is_album": "/album" in href,
+            "album_url": urljoin("https://www.sex.com/", href) if "/album" in href else "",
+        })
+        if len(items) >= per_page:
+            break
     return items
 
 

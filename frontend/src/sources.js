@@ -357,9 +357,9 @@ export const SIMPLE_GROUPS = [
     label: '海外成人',
     tag: '成人',
     adult: true,
-    desc: '海外成人图库：Pornhub/PornHub图集/PornPics/Photos18/AsianToLick（需海外节点）',
+    desc: '海外成人图库：Pornhub/PornHub图集/PornPics/Photos18/AsianToLick/Sex.com（需海外节点）',
     tier: 'plus',
-    sources: ['pornhub', 'pornhub-albums', 'pornpics', 'photos18', 'asiantolick']
+    sources: ['pornhub', 'pornhub-albums', 'pornpics', 'photos18', 'asiantolick', 'sexcom']
   }
 ]
 

@@ -35,6 +35,16 @@ export const api = {
       if (!r.ok) await throwApiError(r, '搜索失败')
       return r.json()
     }),
+  imageRank: (payload, signal) =>
+    fetch('/api/image-rank', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal
+    }).then(async (r) => {
+      if (!r.ok) await throwApiError(r, '图片排序失败')
+      return r.json()
+    }),
   pageImages: (url, signal) =>
     fetch(`/api/page-images?url=${encodeURIComponent(url)}`, { signal }).then(async (r) => {
       if (!r.ok) await throwApiError(r, '网页解析失败')
