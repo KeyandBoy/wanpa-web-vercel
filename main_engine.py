@@ -883,8 +883,6 @@ def search_giphy_page(keyword, page, per_page=20):
         raise ValueError(f"Giphy 访问失败: {e}") from e
     items, seen = [], set()
     for u in urls:
-        # 聊天内嵌动图使用 Giphy 的 200w 轻量版本，加载和识图都更快；保留 gif 格式。
-        u = re.sub(r"/giphy\.gif$", "/200w.gif", u)
         if u in seen:
             continue
         seen.add(u)
